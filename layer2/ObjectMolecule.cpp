@@ -9896,7 +9896,7 @@ bool ObjectMoleculeSeleOp(ObjectMolecule * I, int sele, ObjectMoleculeOpRec * op
                   a1 = cs->AtmToIdx[a];
               }
 							/* if valid coordinate set and atom info for this atom */
-              if(cs && (a1 >= 0)) {
+              if(cs && (a1 >= 0) && is_finite3f(cs->coordPtr(a1))) {
                 coord = cs->coordPtr(a1);
                 if(op_i2) {     /* do we want transformed coordinates? */
                   if(use_matrices) {
@@ -9953,7 +9953,7 @@ bool ObjectMoleculeSeleOp(ObjectMolecule * I, int sele, ObjectMoleculeOpRec * op
                 if((cs = i_CSet[b]))
                   a1 = cs->AtmToIdx[a];
               }
-              if(cs && (a1 >= 0)) {
+              if(cs && (a1 >= 0) && is_finite3f(cs->coordPtr(a1))) {
                 coord = cs->coordPtr(a1);
                 if(op_i2) {     /* do we want transformed coordinates? */
                   if(use_matrices) {
@@ -10229,7 +10229,7 @@ bool ObjectMoleculeSeleOp(ObjectMolecule * I, int sele, ObjectMoleculeOpRec * op
                 switch (op->code) {
                 case OMOP_CSetSumVertices:
                   a1 = cs->atmToIdx(a);
-                  if(a1 >= 0) {
+                  if(a1 >= 0 && is_finite3f(cs->coordPtr(a1))) {
                     coord = cs->coordPtr(a1);
                     if(op->i2) {        /* do we want transformed coordinates? */
                       if(use_matrices) {
@@ -10249,7 +10249,7 @@ bool ObjectMoleculeSeleOp(ObjectMolecule * I, int sele, ObjectMoleculeOpRec * op
                   break;
                 case OMOP_CSetMinMax:
                   a1 = cs->atmToIdx(a);
-                  if(a1 >= 0) {
+                  if(a1 >= 0 && is_finite3f(cs->coordPtr(a1))) {
                     coord = cs->coordPtr(a1);
                     if(op->i2) {        /* do we want transformed coordinates? */
                       if(use_matrices) {
@@ -10281,7 +10281,7 @@ bool ObjectMoleculeSeleOp(ObjectMolecule * I, int sele, ObjectMoleculeOpRec * op
                   break;
                 case OMOP_CSetCameraMinMax:
                   a1 = cs->atmToIdx(a);
-                  if(a1 >= 0) {
+                  if(a1 >= 0 && is_finite3f(cs->coordPtr(a1))) {
                     coord = cs->coordPtr(a1);
                     if(op->i2) {        /* do we want transformed coordinates? */
                       if(use_matrices) {
@@ -10338,7 +10338,7 @@ bool ObjectMoleculeSeleOp(ObjectMolecule * I, int sele, ObjectMoleculeOpRec * op
                   break;
                 case OMOP_CSetMaxDistToPt:
                   a1 = cs->atmToIdx(a);
-                  if(a1 >= 0) {
+                  if(a1 >= 0 && is_finite3f(cs->coordPtr(a1))) {
                     float dist;
                     coord = cs->coordPtr(a1);
                     if(op->i2) {        /* do we want transformed coordinates? */
@@ -10361,7 +10361,7 @@ bool ObjectMoleculeSeleOp(ObjectMolecule * I, int sele, ObjectMoleculeOpRec * op
                   break;
                 case OMOP_CSetMoment:
                   a1 = cs->atmToIdx(a);
-                  if(a1 >= 0) {
+                  if(a1 >= 0 && is_finite3f(cs->coordPtr(a1))) {
                     subtract3f(cs->coordPtr(a1), op->v1, v1);
                     v2 = v1[0] * v1[0] + v1[1] * v1[1] + v1[2] * v1[2];
                     op->d[0][0] += v2 - v1[0] * v1[0];
@@ -10395,7 +10395,7 @@ bool ObjectMoleculeSeleOp(ObjectMolecule * I, int sele, ObjectMoleculeOpRec * op
                   switch (op->code) {
                   case OMOP_CameraMinMax:
                     a1 = cs->atmToIdx(a);
-                    if(a1 >= 0) {
+                    if(a1 >= 0 && is_finite3f(cs->coordPtr(a1))) {
                       coord = cs->coordPtr(a1);
                       if(op->i2) {      /* do we want transformed coordinates? */
                         if(use_matrices) {
@@ -10430,7 +10430,7 @@ bool ObjectMoleculeSeleOp(ObjectMolecule * I, int sele, ObjectMoleculeOpRec * op
                     break;
                   case OMOP_MaxDistToPt:
                     a1 = cs->atmToIdx(a);
-                    if(a1 >= 0) {
+                    if(a1 >= 0 && is_finite3f(cs->coordPtr(a1))) {
                       float dist;
                       coord = cs->coordPtr(a1);
                       if(op->i2) {      /* do we want transformed coordinates? */
@@ -10495,7 +10495,7 @@ bool ObjectMoleculeSeleOp(ObjectMolecule * I, int sele, ObjectMoleculeOpRec * op
                   case OMOP_MOME:
                     /* Moment of inertia tensor - unweighted - assumes v1 is center of molecule */
                     a1 = cs->atmToIdx(a);
-                    if(a1 >= 0) {
+                    if(a1 >= 0 && is_finite3f(cs->coordPtr(a1))) {
                       subtract3f(cs->coordPtr(a1), op->v1, v1);
                       v2 = v1[0] * v1[0] + v1[1] * v1[1] + v1[2] * v1[2];
                       op->d[0][0] += v2 - v1[0] * v1[0];

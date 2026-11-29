@@ -24,6 +24,7 @@ Z* -------------------------------------------------------------------
 
 #include <cassert>
 #include <algorithm>
+#include <cmath>
 
 /* NOTE THIS VERSION USES RADIANS BY DEFAULT! */
 
@@ -466,6 +467,18 @@ void meanNx3(float const* data, size_t N, float* out);
 #define remove_component3f pymol::remove_component3<float>
 #define diffsq3f pymol::diffsq3<float, float>
 #define diff3f pymol::diff3<double, float>
+
+/**
+ * True if all three components are finite (neither NaN nor Inf).
+ *
+ * Coordinates that fail this have no usable position: readers leave such
+ * atoms out, and the extent/centroid accumulators skip them, so one bad atom
+ * cannot turn the camera into NaN (RayMol #933).
+ */
+inline bool is_finite3f(const float* v)
+{
+  return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
+}
 
 inline void average3f(const float * v1, const float * v2, float * avg) {
   (avg)[0] = ((v1)[0]+(v2)[0])/2;

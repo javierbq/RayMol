@@ -927,6 +927,19 @@ static CSymmetry * read_symmetry(PyMOLGlobals * G, const pymol::cif_data * data)
 }
 
 /**
+ * Tell the user how many atoms were left out for having NaN/Inf coordinates.
+ * Printed even for quiet loads: the object has fewer atoms than the file.
+ */
+static void warn_nonfinite_skipped(PyMOLGlobals* G, int count)
+{
+  if (count > 0) {
+    PRINTFB(G, FB_ObjectMolecule, FB_Warnings)
+      " CIF-Warning: skipped %d atom%s with non-finite (NaN/Inf) coordinates.\n",
+      count, count == 1 ? "" : "s" ENDFB(G);
+  }
+}
+
+/**
  * Read CHEM_COMP_ATOM
  */
 static CoordSet ** read_chem_comp_atom_model(PyMOLGlobals * G, const pymol::cif_data * data,
@@ -979,12 +992,21 @@ static CoordSet ** read_chem_comp_atom_model(PyMOLGlobals * G, const pymol::cif_
   int nrows = arr_x->size();
   AtomInfoType *ai;
   int atomCount = 0, nAtom = nrows;
+  int nonfinite_count = 0;
   float * coord = VLAlloc(float, 3 * nAtom);
   int auto_show = RepGetAutoShowMask(G);
 
   for (int i = 0; i < nrows; i++) {
     if (arr_x->is_missing(i))
       continue;
+
+    const float xyz[3] = {float(arr_x->as_d(i)), float(arr_y->as_d(i)),
+        float(arr_z->as_d(i))};
+
+    if (!is_finite3f(xyz)) {
+      ++nonfinite_count;
+      continue;
+    }
 
     VLACheck(*atInfoPtr, AtomInfoType, atomCount);
     ai = *atInfoPtr + atomCount;
@@ -1008,12 +1030,12 @@ static CoordSet ** read_chem_comp_atom_model(PyMOLGlobals * G, const pymol::cif_
     AtomInfoAssignParameters(G, ai);
     AtomInfoAssignColors(G, ai);
 
-    coord[atomCount * 3 + 0] = arr_x->as_d(i);
-    coord[atomCount * 3 + 1] = arr_y->as_d(i);
-    coord[atomCount * 3 + 2] = arr_z->as_d(i);
+    copy3f(xyz, coord + atomCount * 3);
 
     atomCount++;
   }
+
+  warn_nonfinite_skipped(G, nonfinite_count);
 
   VLASize(coord, float, 3 * atomCount);
   VLASize(*atInfoPtr, AtomInfoType, atomCount);
@@ -1140,6 +1162,7 @@ static CoordSet** read_atom_site(PyMOLGlobals* G, const pymol::cif_data* data,
   int nrows = arr_x->size();
   AtomInfoType *ai;
   int atomCount = 0;
+  int nonfinite_count = 0;
   int auto_show = RepGetAutoShowMask(G);
   int first_model_num = model_to_state(arr_mod_num->as_i(0, 1));
   CoordSet * cset;
@@ -1181,15 +1204,25 @@ static CoordSet** read_atom_site(PyMOLGlobals* G, const pymol::cif_data* data,
       continue;
     }
 
+    // Atoms without a usable position (e.g. "nan" for the unresolved
+    // side-chain atoms in RFD4-Proteina annotated CIFs) are left out, as if
+    // the row was absent. A non-finite coordinate would otherwise turn the
+    // zoom centroid, and with it the whole camera, into NaN (RayMol #933).
+    const float xyz[3] = {float(arr_x->as_d(i)), float(arr_y->as_d(i)),
+        float(arr_z->as_d(i))};
+
+    if (!is_finite3f(xyz)) {
+      LexDec(G, segi);
+      ++nonfinite_count;
+      continue;
+    }
+
     mod_num = model_to_state(arr_mod_num->as_i(i, 1));
 
     // copy coordinates into coord set
     cset = csets[mod_num - 1];
     int idx = cset->NIndex++;
-    float * coord = cset->coordPtr(idx);
-    coord[0] = arr_x->as_d(i);
-    coord[1] = arr_y->as_d(i);
-    coord[2] = arr_z->as_d(i);
+    copy3f(xyz, cset->coordPtr(idx));
 
     if (!discrete && ncsets > 1) {
       // mm_atom_site_label aggregate
@@ -1274,6 +1307,8 @@ static CoordSet** read_atom_site(PyMOLGlobals* G, const pymol::cif_data* data,
 
     atomCount++;
   }
+
+  warn_nonfinite_skipped(G, nonfinite_count);
 
   VLASize(*atInfoPtr, AtomInfoType, atomCount);
 
@@ -1822,7 +1857,7 @@ static pymol::vla<BondType> read_geom_bond(PyMOLGlobals * G, const pymol::cif_da
  *
  * return: BondType VLA
  */
-static pymol::vla<BondType> read_chemical_conn_bond(PyMOLGlobals * G, const pymol::cif_data * data) {
+static pymol::vla<BondType> read_chemical_conn_bond(PyMOLGlobals * G, const pymol::cif_data * data, int nAtomLoaded) {
 
   const cif_array *arr_number, *arr_atom_1, *arr_atom_2, *arr_type;
 
@@ -1834,6 +1869,12 @@ static pymol::vla<BondType> read_chemical_conn_bond(PyMOLGlobals * G, const pymo
 
   int nAtom = arr_number->size();
   int nBond = arr_atom_1->size();
+
+  // The dictionary below maps to ATOM_SITE row numbers, which only equal
+  // atom indices if every row became an atom (rows with non-finite
+  // coordinates are left out).
+  if (nAtom != nAtomLoaded)
+    return {};
 
   auto bondvla = pymol::vla<BondType>(nBond);
   auto bond = bondvla.data();
@@ -2236,7 +2277,7 @@ ObjectMolecule *ObjectMoleculeReadCifData(PyMOLGlobals * G,
       I->Bond = read_geom_bond(G, datablock, I->AtomInfo);
 
       if (!I->Bond)
-        I->Bond = read_chemical_conn_bond(G, datablock);
+        I->Bond = read_chemical_conn_bond(G, datablock, I->NAtom);
 
       break;
     case CIF_MMCIF:
