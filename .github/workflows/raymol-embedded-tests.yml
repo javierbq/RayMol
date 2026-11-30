@@ -140,6 +140,7 @@ jobs:
               testing/tests/raymol/movie_object_settings.py \
               testing/tests/raymol/movie_hold_model.py \
               testing/tests/raymol/notes_session.py \
+              testing/tests/raymol/nan_coords.py \
               testing/tests/raymol/timeline_session.py \
               testing/tests/raymol/ortho_deferred_reentrant.py \
               testing/tests/jira/multistate_timeline.py \
