@@ -679,6 +679,16 @@ extension MetalViewport {
         // first drag so a bare click never enters clip mode.
         private var rightDownLoc: CGPoint = .zero
         private var rightDidDrag = false
+        // Middle-button equivalents (#936): PyMOL's 3-Button Viewing binds a
+        // bare single middle click to 'cent', but the core's click path picks
+        // with OpenGL, which never runs under this Metal backend. So the
+        // button-down is deferred like the right button's: a middle DRAG raises
+        // it on the first movement past the slop and translates as before; a
+        // bare middle CLICK centres on the atom under the cursor (CPU pick).
+        private var middleDownLoc: CGPoint = .zero
+        private var middleDidDrag = false
+        private var middlePressed = false
+        private let middleDragSlop: CGFloat = 4
 
         // Trackpad pinch (NSMagnificationGestureRecognizer) → zoom via an
         // explicit camera dolly (engine.zoomBy). We can't use the scroll-wheel
@@ -1682,22 +1692,65 @@ extension MetalViewport {
 
         func handleOtherMouseDown(_ event: NSEvent, in view: MTKView) {
             guard !boxSelectActive else { return }   // camera frozen (#358)
-            let pt = pymolPoint(in: view, at: view.convert(event.locationInWindow, from: nil))
+            let loc = view.convert(event.locationInWindow, from: nil)
             let mods = pymolModifiers(event.modifierFlags.rawValue)
-            engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_DOWN, x: pt.0, y: pt.1, modifiers: mods)
+            guard event.buttonNumber == 2 else {
+                // Extra buttons (back/forward, ...) keep the old pass-through.
+                let pt = pymolPoint(in: view, at: loc)
+                engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_DOWN, x: pt.0, y: pt.1, modifiers: mods)
+                return
+            }
+            // Defer the button-down until we know click vs drag (#936).
+            middleDownLoc = loc
+            middleDidDrag = false
+            middlePressed = true
         }
 
         func handleOtherMouseUp(_ event: NSEvent, in view: MTKView) {
             guard !boxSelectActive else { return }   // camera frozen (#358)
-            let pt = pymolPoint(in: view, at: view.convert(event.locationInWindow, from: nil))
+            let loc = view.convert(event.locationInWindow, from: nil)
+            let pt = pymolPoint(in: view, at: loc)
             let mods = pymolModifiers(event.modifierFlags.rawValue)
+            guard event.buttonNumber == 2, middlePressed else {
+                engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_UP, x: pt.0, y: pt.1, modifiers: mods)
+                return
+            }
+            middlePressed = false
+            if middleDidDrag {
+                // Finish the translate (or modifier) drag.
+                engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_UP, x: pt.0, y: pt.1, modifiers: mods)
+                return
+            }
+            // A bare middle click in 3-Button Viewing is PyMOL's single_middle
+            // 'cent': centre (animated) on the atom under the cursor. Trackpad
+            // mode leaves it opt-in, and a modified click (Ctrl = pkat,
+            // Ctrl+Shift = orig, ...) still reaches the core as before.
+            if mods == 0, engine?.trackpadMode == false {
+                let w = view.bounds.width, h = view.bounds.height
+                guard w > 0, h > 0 else { return }
+                let ndcX = Float(loc.x / w) * 2 - 1
+                let ndcY = Float(loc.y / h) * 2 - 1
+                engine?.centerPick(ndcX: ndcX, ndcY: ndcY, aspect: Float(w / h))
+                return
+            }
+            let down = pymolPoint(in: view, at: middleDownLoc)
+            engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_DOWN, x: down.0, y: down.1, modifiers: mods)
             engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_UP, x: pt.0, y: pt.1, modifiers: mods)
         }
 
         func handleOtherMouseDragged(_ event: NSEvent, in view: MTKView) {
             guard !boxSelectActive else { return }   // camera frozen (#358)
-            let pt = pymolPoint(in: view, at: view.convert(event.locationInWindow, from: nil))
+            let loc = view.convert(event.locationInWindow, from: nil)
             let mods = pymolModifiers(event.modifierFlags.rawValue)
+            if event.buttonNumber == 2, middlePressed, !middleDidDrag {
+                // First movement past the slop: raise the deferred button-down
+                // at the press point so the drag translates from where it began.
+                guard hypot(loc.x - middleDownLoc.x, loc.y - middleDownLoc.y) >= middleDragSlop else { return }
+                middleDidDrag = true
+                let down = pymolPoint(in: view, at: middleDownLoc)
+                engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_DOWN, x: down.0, y: down.1, modifiers: mods)
+            }
+            let pt = pymolPoint(in: view, at: loc)
             engine?.drag(x: pt.0, y: pt.1, modifiers: mods)
         }
 
