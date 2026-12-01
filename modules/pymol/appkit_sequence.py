@@ -56,7 +56,8 @@ def _object_rows(names):
         # so the query above skips them entirely. Append one entry per
         # non-polymer residue (deduped, in atom order) tagged 'het' so they show
         # and are selectable in the sequence viewer like PyMOL — the Swift panel
-        # spreads a het entry's 3-letter resn across columns (issue #201).
+        # spreads a het entry's resn across columns (issue #201), or draws one
+        # "O" cell for a water (issue #938).
         try:
             het = []
             cmd.iterate('(%s) and not polymer and not hydro' % o,

@@ -405,6 +405,26 @@ struct SequencePanel: View {
 // MARK: - PyMOLEngine extensions for sequence polling
 
 extension PyMOLEngine {
+    /// Water residue names drawn as a single "O" cell. PyMOL's seq view
+    /// (`SeekerGetAbbr` in layer3/Seeker.cpp) maps HOH, H2O, WAT, SOL and TIP
+    /// to "O"; DOD/D2O (heavy water in neutron structures) and the TIPn / SPC
+    /// solvent models are added so they get the same compact cell.
+    static let waterResnames: Set<String> = [
+        "HOH", "H2O", "WAT", "SOL", "DOD", "D2O",
+        "TIP", "TIP3", "TIP4", "TIP5", "SPC", "T3P", "T4P",
+    ]
+
+    /// Sequence-viewer cells for one HETATM group (issue #201, #938).
+    /// A water is one "O" cell, as in PyMOL; any other het group (ligand,
+    /// ion) spreads its residue name one character per column. Ions keep the
+    /// spread, matching PyMOL, which shows inorganic residues by name.
+    static func hetCells(resn: String) -> [String] {
+        let trimmed = resn.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { return ["?"] }
+        if waterResnames.contains(trimmed.uppercased()) { return ["O"] }
+        return trimmed.map { String($0) }
+    }
+
     /// Parse the SEQPANEL JSON emitted by fetchSequences() into `sequences`.
     /// Payload: { "objects": [{ "name", "residues": [[chain, resi, resn, colorIdx], ...] }],
     ///            "colors": { "<idx>": [r, g, b] } }
@@ -412,7 +432,16 @@ extension PyMOLEngine {
         guard line.hasPrefix("SEQPANEL:") else { return }
         let path = TempChannel.path(TempChannel.Stem.sequence)
         guard let data = FileManager.default.contents(atPath: path) else { return }
+        guard let objs = Self.sequenceObjects(fromPayload: data) else { return }
+        DispatchQueue.main.async {
+            self.sequences = objs
+        }
+    }
 
+    /// Decode a SEQPANEL payload into sequence rows (cells per object).
+    /// Pure, so tests can check the cell layout without the live engine.
+    /// Returns nil when the payload does not decode.
+    static func sequenceObjects(fromPayload data: Data) -> [SequenceObject]? {
         struct Payload: Decodable {
             struct Obj: Decodable {
                 let name: String
@@ -422,7 +451,7 @@ extension PyMOLEngine {
             let colors: [String: [Double]]
         }
 
-        guard let p = try? JSONDecoder().decode(Payload.self, from: data) else { return }
+        guard let p = try? JSONDecoder().decode(Payload.self, from: data) else { return nil }
 
         var objs: [SequenceObject] = []
         for o in p.objects {
@@ -469,12 +498,12 @@ extension PyMOLEngine {
                     blue: rgb.count > 2 ? rgb[2] : 0.8)
                 // HETATM groups (ligands, ions, waters) are tagged 'het' by
                 // appkit_sequence. They have no 1-letter code, so spread the
-                // 3-letter resn (SY7, EDO, HOH…) across adjacent columns like
+                // 3-letter resn (SY7, EDO, ZN…) across adjacent columns like
                 // PyMOL — every cell shares one selKey (obj/chain/resi), so a
                 // click on any character selects the whole group (issue #201).
+                // Waters are the exception: one "O" cell each (issue #938).
                 if t.count >= 5 && t[4] == "het" {
-                    let letters = resn.isEmpty ? ["?"] : resn.map { String($0) }
-                    for (j, ch) in letters.enumerated() {
+                    for (j, ch) in Self.hetCells(resn: resn).enumerated() {
                         residues.append(SequenceResidue(
                             id: "\(o.name)/\(chain)/\(resi)/\(i)/\(j)",
                             objectName: o.name,
@@ -501,10 +530,7 @@ extension PyMOLEngine {
                 objs.append(SequenceObject(id: o.name, name: o.name, residues: residues))
             }
         }
-
-        DispatchQueue.main.async {
-            self.sequences = objs
-        }
+        return objs
     }
 
     /// Parse the SEQSEL JSON (active-selection residue keys) into
