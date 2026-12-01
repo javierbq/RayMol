@@ -200,8 +200,9 @@ struct MousePanel: View {
     // macOS offers only the two modes that are fully, cleanly implemented in the
     // Metal viewport: 3-Button Viewing (rotate/zoom/clip via drags) and the
     // synthetic Trackpad gesture mode. Every other classic mode is hidden here —
-    // on this backend a mode only reprograms the drag rows (clicks are hardcoded),
-    // and their distinguishing behavior is either unreachable (the middle-button
+    // on this backend a mode only reprograms the drag rows (clicks are hardcoded
+    // in MetalViewport; the one mode-aware click is 3-Button Viewing's bare middle
+    // click → 'cent', #936), and their distinguishing behavior is either unreachable (the middle-button
     // column — no middle button on most Macs) or lacks its visual. Notably
     // Maestro's signature bare-left box-select DOES select atoms but draws no
     // rubber-band marquee: the Metal path (SceneRenderMetal) forces

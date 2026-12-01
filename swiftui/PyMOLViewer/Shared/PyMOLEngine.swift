@@ -4943,6 +4943,20 @@ final class PyMOLEngine: ObservableObject {
         PyMOLBridge_Pick(inst, ndcX, ndcY, aspect)
     }
 
+    /// Middle click in 3-Button Viewing (#936): PyMOL's single_middle 'cent'.
+    /// Centres, animated, on the atom under the click (NDC in [-1,1], aspect =
+    /// width/height). Empty space does nothing; the selection is untouched.
+    func centerPick(ndcX: Float, ndcY: Float, aspect: Float) {
+#if DEBUG
+        if let viewportInputTap {
+            viewportInputTap(.center(ndcX: ndcX, ndcY: ndcY))
+            return
+        }
+#endif
+        guard isReady else { return }
+        runPython("from pymol import metal_pick as _mp; _mp.center_at(\(ndcX), \(ndcY), \(aspect))")
+    }
+
     // MARK: - Surface pick (#614)
 
     /// The drawn surface point and normal under a view point, or nil on a miss
@@ -5361,6 +5375,7 @@ final class PyMOLEngine: ObservableObject {
         case button(button: Int32, state: Int32, x: Int32, y: Int32, modifiers: Int32)
         case drag(x: Int32, y: Int32, modifiers: Int32)
         case pick(ndcX: Float, ndcY: Float)
+        case center(ndcX: Float, ndcY: Float)
     }
 
     /// Test seam (#622's routing tests): while set, `button`, `drag` and

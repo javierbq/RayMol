@@ -832,6 +832,37 @@ def pick_at(ndc_x, ndc_y, aspect):
         print('metal_pick error: %s' % e)
 
 
+def _atom_expr(obj, segi, chain, resi, name):
+    """Selection for one picked atom (alt locs included), quoted so empty
+    chains/segis, negative resi and primed names (O5') all parse."""
+    def q(v):
+        return '"%s"' % str(v).replace('"', '')
+    return '%s and segi %s and chain %s and resi \\%s and name %s' % (
+        obj, q(segi), q(chain), resi, q(name))
+
+
+def center_at(ndc_x, ndc_y, aspect):
+    """PyMOL's single_middle 'cent' for the Metal viewport (#936): centre,
+    animated, on the atom under the click. Empty space is a no-op. Read-only
+    with respect to the selection (never touches 'sele' or 'pk1').
+
+    Returns the atom selection it centred on, or None."""
+    from pymol import cmd
+    try:
+        best = _pick_atom(ndc_x, ndc_y, aspect)
+        if best is None:
+            return None
+        _, obj, chain, resi, _resn, segi, name, _sx, _sy = best
+        sel = _atom_expr(obj, segi, chain, resi, name)
+        if cmd.count_atoms(sel) == 0:
+            return None
+        cmd.center(sel, animate=-1)
+        return sel
+    except Exception as e:
+        print('metal_pick center error: %s' % e)
+        return None
+
+
 def pick_info_at(ndc_x, ndc_y, aspect):
     """Identify the atom/residue under a long-press WITHOUT changing the
     selection, and write its identity to <tmpdir>/pymol_longpress.json for the

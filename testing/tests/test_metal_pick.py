@@ -314,6 +314,33 @@ class TestPickAtIntegration(unittest.TestCase):
         self.assertIsNone(hit, "Atom in disabled group should not be picked")
         self.assertFalse(mock_cmd._cmd.metal_pick.called)
 
+    # --- #936: middle click 'cent' ---------------------------------------
+
+    def test_center_at_centres_on_the_picked_atom(self):
+        mock_cmd = self._install_mock_cmd(native=True)
+        mock_cmd.count_atoms.return_value = 1
+        sel = self._import_metal_pick().center_at(0.0, 0.0, 1.0)
+        mock_cmd.center.assert_called_once()
+        expr = mock_cmd.center.call_args.args[0]
+        self.assertEqual(sel, expr)
+        for part in ('protein', 'segi "A"', 'chain "A"', 'resi \\42', 'name "CA"'):
+            self.assertIn(part, expr)
+        self.assertEqual(mock_cmd.center.call_args.kwargs.get("animate"), -1)
+        # Centring never touches the selection.
+        self.assertFalse(mock_cmd.select.called)
+
+    def test_center_at_empty_space_does_nothing(self):
+        mock_cmd = self._install_mock_cmd(native=True)
+        mock_cmd._cmd.metal_pick.return_value = None
+        self.assertIsNone(self._import_metal_pick().center_at(0.9, 0.9, 1.0))
+        self.assertFalse(mock_cmd.center.called)
+
+    def test_atom_expr_quotes_empty_chain_negative_resi_and_primes(self):
+        self._install_mock_cmd(native=True)
+        mp = self._import_metal_pick()
+        expr = mp._atom_expr("dna", "", "", "-3", "O5'")
+        self.assertEqual(expr, 'dna and segi "" and chain "" and resi \\-3 and name "O5\'"')
+
 
 if __name__ == "__main__":
     unittest.main()
