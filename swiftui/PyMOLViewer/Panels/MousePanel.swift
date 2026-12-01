@@ -163,11 +163,6 @@ private let trackpadGestureHints: [TrackpadGestureHint] = [
     .init(icon: "scissors", title: "Clip", detail: "Shift + two-finger"),
 ]
 
-private let selectionModeNames = [
-    "Atoms", "Residues", "Chains", "Segments",
-    "Objects", "Molecules", "C-alphas",
-]
-
 // MARK: - MousePanel View
 
 struct MousePanel: View {
@@ -181,7 +176,6 @@ struct MousePanel: View {
     #else
     @State private var selectedModeIndex: Int = 0
     #endif
-    @State private var selectionModeIndex: Int = 1  // Residues default
 
     // Surface/text/controls follow the theme; action(green)/modifier(red) stay
     // semantic and are used ONLY in the L/M/R action grid, where they label
@@ -274,9 +268,6 @@ struct MousePanel: View {
         .background(bgColor)
         .onAppear { applyMode(effectiveModeIndex) }
         .onChange(of: selectedModeIndex) { applyMode($0) }
-        .onChange(of: selectionModeIndex) { newIndex in
-            engine.runCommand("set mouse_selection_mode, \(newIndex)")
-        }
     }
 
     /// Apply the mode at `index`: flip engine.trackpadMode and, for real PyMOL
@@ -453,13 +444,13 @@ struct MousePanel: View {
                 .font(.system(size: 9, design: .monospaced))
                 .foregroundColor(labelColor)
 
-            Text(selectionModeNames.indices.contains(selectionModeIndex)
-                 ? selectionModeNames[selectionModeIndex] : "Atoms")
+            // The live setting, through the same helpers as the inspector menu,
+            // the viewport chip and Tab (#937) — this row used to keep its own
+            // copy of the mode and went stale when any of those changed it.
+            Text(SelectionModeMenu.name(of: SelectionModeMenu.current(engine)))
                 .font(.system(size: 9, weight: .medium, design: .monospaced))
                 .foregroundColor(accentColor)
-                .onTapGesture {
-                    selectionModeIndex = (selectionModeIndex + 1) % selectionModeNames.count
-                }
+                .onTapGesture { SelectionModeMenu.cycle(engine, forward: true) }
 
             Spacer()
 
