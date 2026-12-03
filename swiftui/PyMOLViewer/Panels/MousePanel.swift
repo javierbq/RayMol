@@ -161,6 +161,8 @@ private let trackpadGestureHints: [TrackpadGestureHint] = [
     .init(icon: "arrow.up.left.and.arrow.down.right.circle", title: "Zoom", detail: "Pinch"),
     .init(icon: "arrow.clockwise", title: "Roll", detail: "Two-finger twist"),
     .init(icon: "scissors", title: "Clip", detail: "Shift + two-finger"),
+    // A mouse's middle button centres here too (#936): it is not gated on the mode.
+    .init(icon: "scope", title: "Center", detail: "Middle click (mouse)"),
 ]
 
 private let selectionModeNames = [
@@ -201,8 +203,8 @@ struct MousePanel: View {
     // Metal viewport: 3-Button Viewing (rotate/zoom/clip via drags) and the
     // synthetic Trackpad gesture mode. Every other classic mode is hidden here —
     // on this backend a mode only reprograms the drag rows (clicks are hardcoded
-    // in MetalViewport; the one mode-aware click is 3-Button Viewing's bare middle
-    // click → 'cent', #936), and their distinguishing behavior is either unreachable (the middle-button
+    // in MetalViewport, including the bare middle click → 'cent', #936, which
+    // centres in both modes), and their distinguishing behavior is either unreachable (the middle-button
     // column — no middle button on most Macs) or lacks its visual. Notably
     // Maestro's signature bare-left box-select DOES select atoms but draws no
     // rubber-band marquee: the Metal path (SceneRenderMetal) forces
