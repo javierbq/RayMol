@@ -62,6 +62,7 @@
 		24169A74B9EBFD202258A5E4 /* PyMOLBridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = 356FC561FA1515B3D15A26E2 /* PyMOLBridge.mm */; };
 		25B6234DE09C8513458832EB /* ProtenixMLX in Frameworks */ = {isa = PBXBuildFile; productRef = 6A6ADC55CC1EDE5686605DCB /* ProtenixMLX */; };
 		272C379DFEE54E979E9A15D2 /* whatsnew-190-scenes.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 6A0950CBB18F3934DDA02CBE /* whatsnew-190-scenes.mp4 */; };
+		2819AF0A245742EA468E8353 /* SequenceScrollBarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C91F82F757EBD4D0A94687F9 /* SequenceScrollBarTests.swift */; };
 		2B6E59F50398ACB89A0BB029 /* DesignModeStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E47D8905CF71AF7BDF4BE074 /* DesignModeStateTests.swift */; };
 		2C2D4B24DF4807FA1407582D /* KeyRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3697F74BD2283492B5A7790C /* KeyRouting.swift */; };
 		2CBF74AAD340C89F5AEB7CF0 /* RFD4Runtime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43B08A39C2122015A5A8ED2A /* RFD4Runtime.swift */; };
@@ -117,6 +118,7 @@
 		4BE37F7CA13DEB10F2AE62D6 /* RayMol.svg in Resources */ = {isa = PBXBuildFile; fileRef = F16058D96E2773BE9A24C323 /* RayMol.svg */; };
 		4C175FC1BC1E83D7C66EC414 /* whatsnew-1120-sidechains.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 1926971439F96C03DB81AA8E /* whatsnew-1120-sidechains.jpg */; };
 		4C754E670F4EB9FDE0000E74 /* LightsEditingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C14BA8BC49311C1D073B8E10 /* LightsEditingTests.swift */; };
+		4D7D67E72595F9DA176D7621 /* SequenceScrollBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = E368DBC8F0485414F052DF67 /* SequenceScrollBar.swift */; };
 		4D8DF048FC4285E17546DE34 /* whatsnew-1130-shadows.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 6F78BC38D7B34542A2291C99 /* whatsnew-1130-shadows.jpg */; };
 		4E1CFC49EFB50160C3D388B2 /* DesignAvailability.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4300265954DF2B8309EDAA6C /* DesignAvailability.swift */; };
 		4EAD5A8964DBB5D973663C98 /* whatsnew-1140-morph.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 09637275EEEC3B04C1F6C9AE /* whatsnew-1140-morph.mp4 */; };
@@ -286,6 +288,7 @@
 		C0E5F9D9FA0CE3995618FC55 /* whatsnew-1130-lights.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = B54FA1A42323E56130FFE095 /* whatsnew-1130-lights.mp4 */; };
 		C2FCBB63D8533AF61056C0C2 /* DesignCompactPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1D7FF883D3762DC6E40908F /* DesignCompactPanel.swift */; };
 		C2FE6360EC57133D61DC3FAD /* CopyRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4CC639810B19E8F5E637E93 /* CopyRouting.swift */; };
+		C3D434EC144D7CAECA63FAE5 /* SequenceScrollBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = E368DBC8F0485414F052DF67 /* SequenceScrollBar.swift */; };
 		C55DDA064774EC13D91649B2 /* LightsEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79E014A631DA05BA1F8C7E8A /* LightsEditing.swift */; };
 		C569FB9EB7E2E74BE8AC233E /* TempChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E92551FEC4351D9D44AE620B /* TempChannel.swift */; };
 		C89E138879C40C8FB6C0478A /* OpenFilesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2C1E1633D1E93E9914BEC3 /* OpenFilesTests.swift */; };
@@ -582,6 +585,7 @@
 		C74F15461D43C52986E0962C /* whatsnew-1140-morph-sheet.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "whatsnew-1140-morph-sheet.jpg"; sourceTree = "<group>"; };
 		C78CBBCC3AFAD0E62BBAA884 /* PyMOLViewer.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PyMOLViewer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C84C7665566A983E2AAE8FB9 /* whatsnew-1100-predict.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "whatsnew-1100-predict.png"; sourceTree = "<group>"; };
+		C91F82F757EBD4D0A94687F9 /* SequenceScrollBarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequenceScrollBarTests.swift; sourceTree = "<group>"; };
 		CB0108E0FA1F204BE0E41F0D /* openssl-PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = "openssl-PrivacyInfo.xcprivacy"; sourceTree = "<group>"; };
 		CC011374F5FD9F008437F037 /* AnalysisNotesStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalysisNotesStoreTests.swift; sourceTree = "<group>"; };
 		CC71792A917723EA5E462007 /* whatsnew-1110-colormenu.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "whatsnew-1110-colormenu.png"; sourceTree = "<group>"; };
@@ -601,6 +605,7 @@
 		DA4A62DDBB48F5166D118F32 /* PredictSizeGuardIOSTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PredictSizeGuardIOSTests.swift; sourceTree = "<group>"; };
 		DB57918069BC56804621C327 /* MaterialDropdownTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialDropdownTests.swift; sourceTree = "<group>"; };
 		E2D0BB6A1E7959881767F049 /* MPNNRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MPNNRuntime.swift; sourceTree = "<group>"; };
+		E368DBC8F0485414F052DF67 /* SequenceScrollBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequenceScrollBar.swift; sourceTree = "<group>"; };
 		E3B941EE9F1C7855A8447162 /* whatsnew-1120-inspector.mp4 */ = {isa = PBXFileReference; path = "whatsnew-1120-inspector.mp4"; sourceTree = "<group>"; };
 		E47D8905CF71AF7BDF4BE074 /* DesignModeStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignModeStateTests.swift; sourceTree = "<group>"; };
 		E8EE6573045A81CF52A9CDF5 /* PyMOLGestureUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PyMOLGestureUITests.swift; sourceTree = "<group>"; };
@@ -686,6 +691,7 @@
 				35DC456EDC3E55F84506C8B7 /* NotesInspectorView.swift */,
 				A73267D4D7B506E647B7A995 /* ObjectPanel.swift */,
 				474D18A43D0D9A6BDD69EEFD /* SequencePanel.swift */,
+				E368DBC8F0485414F052DF67 /* SequenceScrollBar.swift */,
 				85B66833BF167209A47B9C15 /* ThemeStudioPanel.swift */,
 				B820FE9080BF73526A54CD66 /* TimelinePanel.swift */,
 				C562306A5AD1EEDDBA931B98 /* TransportBar.swift */,
@@ -950,6 +956,7 @@
 				798D73F5B348B55D2BC0B2EA /* RFD4RuntimeTests.swift */,
 				361BD796EC256F27D7D30A40 /* RFD4SizeGuardTests.swift */,
 				FF4DBDE1360EE830887C0015 /* SequenceHetCellsTests.swift */,
+				C91F82F757EBD4D0A94687F9 /* SequenceScrollBarTests.swift */,
 				55F4F52D951CF1F96606F41C /* SmokeTests.swift */,
 				82497826B2E619BC2235983B /* SurfacePickTests.swift */,
 				B945DAC97919F57996278E1F /* TempChannelTests.swift */,
@@ -1847,6 +1854,7 @@
 				98F468B0D5747700E5ECCD7D /* RFD4SizeGuardTests.swift in Sources */,
 				A06FDF7F7F66614128096DDF /* RenderGateTests.swift in Sources */,
 				ABD7F4939E39B7782E4FA9A6 /* SequenceHetCellsTests.swift in Sources */,
+				2819AF0A245742EA468E8353 /* SequenceScrollBarTests.swift in Sources */,
 				5CAB662574D238626A8F4D68 /* SmokeTests.swift in Sources */,
 				3FD53A37F2DD94FC1C411A4C /* SurfacePickTests.swift in Sources */,
 				6C43C62D56480ABE7BA72AFD /* TempChannelTests.swift in Sources */,
@@ -1941,6 +1949,7 @@
 				3E6C34959A3934D2DE3E080F /* RayMolUpdater.swift in Sources */,
 				FF325D5404E69D05274EEB81 /* SelectionInputField.swift in Sources */,
 				13B48E7F8C2A51ADAF48F4C3 /* SequencePanel.swift in Sources */,
+				4D7D67E72595F9DA176D7621 /* SequenceScrollBar.swift in Sources */,
 				C569FB9EB7E2E74BE8AC233E /* TempChannel.swift in Sources */,
 				0FFCBEB460CD541E932326AB /* Theme.swift in Sources */,
 				3A8107D094C920B600681B74 /* ThemeManager.swift in Sources */,
@@ -2039,6 +2048,7 @@
 				F1D17CB3886E8DED5B79A28B /* RayMolUpdater.swift in Sources */,
 				900E0E51AA354246F795CA84 /* SelectionInputField.swift in Sources */,
 				300656C47AD9A9C18C129C42 /* SequencePanel.swift in Sources */,
+				C3D434EC144D7CAECA63FAE5 /* SequenceScrollBar.swift in Sources */,
 				CAF843374D732DB9B276BCF3 /* TempChannel.swift in Sources */,
 				6A1DB5F97E3738FD1819FF6E /* Theme.swift in Sources */,
 				D35B766612AA47956AB18A75 /* ThemeManager.swift in Sources */,

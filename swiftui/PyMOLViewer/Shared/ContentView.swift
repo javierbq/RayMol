@@ -682,41 +682,48 @@ struct ContentView: View {
         Rectangle()
             .fill(hairlineColor)
             .frame(width: 1)
-            // A 9pt grab band (about what an AppKit splitter tracks) grown entirely
-            // on the VIEWPORT side, so the visible hairline still sits immediately
-            // against the panel's leading edge — which is where panelTongue's
-            // seam:true offset expects it, and how the seam looked before it became
-            // draggable. Padding is layout width in the HStack, not an overlay, so
-            // it cannot steal clicks from the panel's own controls; a 1pt-wide
-            // target, meanwhile, was measurably hard to hit in VM testing.
-            .padding(.leading, 8)
-            .contentShape(Rectangle())
-            .onHover { inside in
-                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            // The hairline is all the seam takes from the layout, so the left
+            // column runs flush to it. The grab band used to be 8pt of leading
+            // PADDING: real HStack width with nothing drawn in it, which showed
+            // the window background as an empty strip between the left column
+            // (most visibly the sequence viewer) and the panel. It is now an
+            // overlay reaching the same 8pt over the left column's trailing
+            // edge — about what an AppKit splitter tracks; a 1pt-wide target
+            // was measurably hard to hit in VM testing. It grows on the
+            // VIEWPORT side only, so it cannot steal clicks from the panel's
+            // own controls, and the hairline still sits against the panel's
+            // leading edge, where panelTongue's seam:true offset expects it.
+            .overlay(alignment: .trailing) {
+                Color.clear
+                    .frame(width: PanelLayout.macInspectorSeamGrabWidth)
+                    .contentShape(Rectangle())
+                    .onHover { inside in
+                        if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+                    }
+                    .gesture(
+                        DragGesture(minimumDistance: 1)
+                            .onChanged { v in
+                                let start = macInspectorDragAnchor ?? macInspectorWidth(windowWidth: windowWidth)
+                                macInspectorDragAnchor = start
+                                // Freeze the Metal drawable while the seam moves so the
+                                // renderer doesn't reallocate its offscreen targets every
+                                // frame (same guard as the iOS resizeDivider); the frames
+                                // still track the drag, and one reshape snaps the viewport
+                                // crisp on release.
+                                engine.suppressDrawableResize = true
+                                // The column sits on the RIGHT: dragging left grows it.
+                                let w = min(max(start - v.translation.width,
+                                                PanelLayout.macMinInspectorWidth), maxW)
+                                if let f = PanelLayout.inspectorFrac(width: w, windowWidth: windowWidth) {
+                                    inspectorFrac = Double(f)
+                                }
+                            }
+                            .onEnded { _ in
+                                macInspectorDragAnchor = nil
+                                engine.suppressDrawableResize = false
+                            }
+                    )
             }
-            .gesture(
-                DragGesture(minimumDistance: 1)
-                    .onChanged { v in
-                        let start = macInspectorDragAnchor ?? macInspectorWidth(windowWidth: windowWidth)
-                        macInspectorDragAnchor = start
-                        // Freeze the Metal drawable while the seam moves so the
-                        // renderer doesn't reallocate its offscreen targets every
-                        // frame (same guard as the iOS resizeDivider); the frames
-                        // still track the drag, and one reshape snaps the viewport
-                        // crisp on release.
-                        engine.suppressDrawableResize = true
-                        // The column sits on the RIGHT: dragging left grows it.
-                        let w = min(max(start - v.translation.width,
-                                        PanelLayout.macMinInspectorWidth), maxW)
-                        if let f = PanelLayout.inspectorFrac(width: w, windowWidth: windowWidth) {
-                            inspectorFrac = Double(f)
-                        }
-                    }
-                    .onEnded { _ in
-                        macInspectorDragAnchor = nil
-                        engine.suppressDrawableResize = false
-                    }
-            )
             // A drag that never ends normally — the column is toggled away by the
             // tongue or a menu while the button is still down — would otherwise
             // leave the drawable frozen at its mid-drag size for good (a blurry,

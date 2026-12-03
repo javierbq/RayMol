@@ -72,6 +72,7 @@ private var selectionFG: Color {
 private var rulerColor: Color { ThemeManager.shared.active.panelText.color.opacity(0.6) }
 private var panelBackground: Color { ThemeManager.shared.active.panelBackground.color }
 private let cellWidth: CGFloat = 10
+private let contentPadding: CGFloat = 4   // leading/trailing inset of the rows
 private let rulerSpacing = 10  // draw a residue number every N residues
 
 // MARK: - Drag hit-testing
@@ -99,6 +100,12 @@ struct SequencePanel: View {
     // (issue #429). Cleared/reconciled against selectedResidueKeys when the drag
     // ends. This is purely visual — the real 'sele' still comes from applyToggle.
     @State private var dragSelKeys: Set<String> = []
+    #if os(macOS)
+    // @State, not @StateObject: only the scrollbar observes the model, so a
+    // scroll tick never re-renders the residue grid.
+    @State private var scrollModel = SequenceScrollModel()
+    @State private var selectionRuns: [[Range<Int>]] = []
+    #endif
 
     /// Flattened residue list (object order) for range/index mapping.
     private var flat: [SequenceResidue] { engine.sequences.flatMap { $0.residues } }
@@ -120,24 +127,64 @@ struct SequencePanel: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        // The scroll area, then a scrollbar of our own that is always on
+        // screen and carries the selection marks (SequenceScrollBar.swift).
+        // The system horizontal indicator is hidden: it only shows during a
+        // scroll gesture, and two bars for one axis would be noise.
+        VStack(spacing: 0) {
+            scrollArea
+                .scrollIndicators(.hidden, axes: .horizontal)
+            SequenceScrollBar(model: scrollModel,
+                              rows: selectionRuns,
+                              columnInset: contentPadding + labelWidth,
+                              cellWidth: cellWidth)
+        }
+        .background(panelBackground)
+        .onAppear { updateSelectionRuns() }
+        .onChange(of: engine.sequences) { _ in updateSelectionRuns() }
+        .onChange(of: engine.selectedResidueKeys) { _ in updateSelectionRuns() }
+        .onChange(of: dragSelKeys) { _ in updateSelectionRuns() }
+        #else
+        scrollArea
+            .background(panelBackground)
+        #endif
+    }
+
+    private var scrollArea: some View {
         // Scroll BOTH axes: horizontally through long sequences, vertically when
         // several objects are loaded (otherwise extra object rows clip against a
         // fixed-height container — the iPad sequence-bar overflow).
         ScrollView([.horizontal, .vertical], showsIndicators: true) {
             content
-                .padding(.horizontal, 4)
+                .padding(.horizontal, contentPadding)
                 .padding(.vertical, 1)   // minimal padding — shrink to fit the text
                 .coordinateSpace(name: "seq")
                 .onPreferenceChange(SeqResidueFrames.self) { residueFrames = $0 }
                 #if os(macOS)
                 .gesture(selectionDrag)
+                .background(SequenceScrollProbe(model: scrollModel))
                 #endif
         }
         .frame(maxWidth: .infinity)
-        .background(panelBackground)
         .onAppear { engine.fetchSequences() }
         .onChange(of: engine.objects) { _ in engine.fetchSequences() }
     }
+
+    #if os(macOS)
+    /// Selected column runs per object row, for the scrollbar's marks.
+    /// Recomputed only when the rows or the selection change (one pass over
+    /// the residues), never while scrolling.
+    private func updateSelectionRuns() {
+        let selected = dragSelKeys.isEmpty
+            ? engine.selectedResidueKeys
+            : engine.selectedResidueKeys.union(dragSelKeys)
+        let runs = engine.sequences.map {
+            SequenceScrollMath.selectedRuns(in: $0.residues, selected: selected)
+        }
+        if runs != selectionRuns { selectionRuns = runs }
+    }
+    #endif
 
     @ViewBuilder
     private var content: some View {

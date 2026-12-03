@@ -28,7 +28,7 @@ struct PredictBar: View {
     }
 
     // #914: the bar spans the viewport column, which a narrow window can shrink
-    // to PanelLayout.macViewportMinWidth (371pt) — well under what these rows
+    // to PanelLayout.macViewportMinWidth (379pt) — well under what these rows
     // need (the main row alone is ~570pt). A row that fits lays out as before;
     // one that doesn't scrolls sideways instead of overflowing the column.
     private func fitOrScroll<Row: View>(@ViewBuilder _ row: () -> Row) -> some View {
