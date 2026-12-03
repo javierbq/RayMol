@@ -391,6 +391,7 @@ class PyMOLMTKView: MTKView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        observeFocusLoss()
         guard window != nil else {
             // No window: drop our link and hand the loop back to MetalKit, so a
             // view that is re-attached later is never left with nothing driving it.
@@ -408,6 +409,24 @@ class PyMOLMTKView: MTKView {
     }
 
     @objc private func renderTick() { draw() }
+
+    // The window stops being key or the app is deactivated: a latched middle
+    // press whose up may never reach us must not outlive that (see
+    // Coordinator.abandonUnheldMiddle). Re-registered on every window change,
+    // so only this view's own window counts.
+    private func observeFocusLoss() {
+        let nc = NotificationCenter.default
+        nc.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        nc.removeObserver(self, name: NSApplication.didResignActiveNotification, object: nil)
+        guard let window else { return }
+        nc.addObserver(self, selector: #selector(focusLost(_:)),
+                       name: NSWindow.didResignKeyNotification, object: window)
+        nc.addObserver(self, selector: #selector(focusLost(_:)),
+                       name: NSApplication.didResignActiveNotification, object: nil)
+    }
+    @objc private func focusLost(_ note: Notification) {
+        coordinator?.abandonUnheldMiddle(in: self)
+    }
 
     // Ceiling for our display link, in Hz. Called every tick by the render loop
     // (which lowers it while ray tracing is on, #396) and applied only on a
@@ -434,6 +453,21 @@ class PyMOLMTKView: MTKView {
     // tracking area is required for mouseMoved/mouseExited to fire; recreate it
     // on every layout change so it always spans the current visible bounds.
     private var hoverTrackingArea: NSTrackingArea?
+    // While a middle press is latched (#936 follow-up), the hover area is
+    // rebuilt as .activeAlways. A diverted middle button (Logi Options+ re-posts
+    // a synthetic otherMouseDown/Up) moves the pointer as plain .mouseMoved, and
+    // with .activeInKeyWindow those only arrive while the window is key. One
+    // area, swapped, rather than a second one: two .mouseMoved areas with the
+    // same owner can deliver each move twice. It never outlives the press: the
+    // up, the next press, the pointer leaving the view, the window resigning
+    // key and the app deactivating all end a press that is not really held
+    // (Coordinator.abandonUnheldMiddle), so hover never turns into a translate.
+    private(set) var middlePressTracking = false
+    func setMiddlePressTracking(_ on: Bool) {
+        guard on != middlePressTracking else { return }
+        middlePressTracking = on
+        updateTrackingAreas()
+    }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let existing = hoverTrackingArea {
@@ -441,7 +475,8 @@ class PyMOLMTKView: MTKView {
         }
         let area = NSTrackingArea(
             rect: .zero,
-            options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow,
+            options: [.mouseMoved, .mouseEnteredAndExited,
+                      middlePressTracking ? .activeAlways : .activeInKeyWindow,
                       .inVisibleRect],
             owner: self, userInfo: nil)
         addTrackingArea(area)
@@ -685,9 +720,30 @@ extension MetalViewport {
         // button-down is deferred like the right button's: a middle DRAG raises
         // it on the first movement past the slop and translates as before; a
         // bare middle CLICK centres on the atom under the cursor (CPU pick).
+        //
+        // The press is latched here, not read from the event stream: Logi
+        // Options+ (and similar) divert the MX Master middle button and re-post
+        // a synthetic otherMouseDown/Up, so the motion in between comes from the
+        // HID mouse with no middle bit set and arrives as .mouseMoved, never as
+        // .otherMouseDragged. handleMouseMoved routes it to middleDragTick while
+        // the latch is set, like Qt-based PyMOL, which tracks pressed buttons
+        // itself. NSEvent.pressedMouseButtons is no help: its middle bit is
+        // clear for the whole diverted gesture.
         private var middleDownLoc: CGPoint = .zero
         private var middleDidDrag = false
         private var middlePressed = false
+        // Where the last drag tick went, and with which modifiers, so a gesture
+        // whose up was lost can still be finished cleanly (endLatchedMiddle).
+        private var middleLastLoc: CGPoint = .zero
+        private var middleLastMods: Int32 = 0
+        // Set when abandonUnheldMiddle ended the gesture before its up came:
+        // if that up does reach us later, it is swallowed (the PyMOL button-up
+        // was already sent), not passed through as a second one.
+        private var middleUpAbandoned = false
+        // Whether the window server has the middle button down. A diverted
+        // button's re-posted press does not set it (that is why its motion is
+        // .mouseMoved), so its up is not owed to this view. Injectable for tests.
+        var middleButtonHeld: () -> Bool = { NSEvent.pressedMouseButtons & (1 << 2) != 0 }
         private let middleDragSlop: CGFloat = 4
 
         // Trackpad pinch (NSMagnificationGestureRecognizer) → zoom via an
@@ -1288,6 +1344,7 @@ extension MetalViewport {
 
         #if os(macOS)
         func handleMouseDown(_ event: NSEvent, in view: MTKView) {
+            endLatchedMiddle(in: view)   // a lost middle up (see middlePressed)
             defer { updateGizmoCursor() }
             // Don't send PyMOL a button-down yet: a left-click in PyMOL's
             // viewing mode runs SceneClick/Release, whose GL pick is dead on
@@ -1338,6 +1395,15 @@ extension MetalViewport {
         // re-pick when the pointer barely moved; the engine additionally
         // debounces the actual Python pick.
         func handleMouseMoved(_ event: NSEvent, in view: MTKView) {
+            // A latched middle press owns the motion: a diverted middle button
+            // moves the pointer as .mouseMoved (see middlePressed). No hover
+            // pick or gizmo cursor work while it is held.
+            if middlePressed {
+                guard !boxSelectActive else { return }   // camera frozen (#358)
+                let loc = view.convert(event.locationInWindow, from: nil)
+                middleDragTick(loc: loc, mods: pymolModifiers(event.modifierFlags.rawValue), in: view)
+                return
+            }
             defer { updateGizmoCursor() }
             guard !didDrag else { return }
             // No hover picking while the box tool is on: the box is already
@@ -1401,6 +1467,7 @@ extension MetalViewport {
 
         // Pointer left the viewport → clear the preview so it doesn't linger.
         func handleMouseExited(_ event: NSEvent, in view: MTKView) {
+            abandonUnheldMiddle(in: view)
             lastHoverLoc = .zero
             engine?.clearHoverPreview()
             if engine?.hoveredHandle != nil { engine?.hoveredHandle = nil }
@@ -1640,6 +1707,7 @@ extension MetalViewport {
         }
 
         func handleRightMouseDown(_ event: NSEvent, in view: MTKView) {
+            endLatchedMiddle(in: view)   // a lost middle up (see middlePressed)
             guard !boxSelectActive else { return }   // camera frozen (#358)
             // Defer PyMOL's button-down: raising it here would immediately enter
             // clip mode, and PyMOL's own pop-up menu is never rendered under this
@@ -1691,6 +1759,10 @@ extension MetalViewport {
         }
 
         func handleOtherMouseDown(_ event: NSEvent, in view: MTKView) {
+            // A new press while the last middle press is still latched means
+            // its up never reached us: finish that gesture first.
+            endLatchedMiddle(in: view)
+            middleUpAbandoned = false
             guard !boxSelectActive else { return }   // camera frozen (#358)
             let loc = view.convert(event.locationInWindow, from: nil)
             let mods = pymolModifiers(event.modifierFlags.rawValue)
@@ -1702,25 +1774,44 @@ extension MetalViewport {
             }
             // Defer the button-down until we know click vs drag (#936).
             middleDownLoc = loc
+            middleLastLoc = loc
+            middleLastMods = mods
             middleDidDrag = false
             middlePressed = true
+            // Plain mouseMoved must keep arriving while the press is held, even
+            // in a window that is not key (a diverted button; see middlePressed).
+            (view as? PyMOLMTKView)?.setMiddlePressTracking(true)
         }
 
         func handleOtherMouseUp(_ event: NSEvent, in view: MTKView) {
-            guard !boxSelectActive else { return }   // camera frozen (#358)
             let loc = view.convert(event.locationInWindow, from: nil)
             let pt = pymolPoint(in: view, at: loc)
             let mods = pymolModifiers(event.modifierFlags.rawValue)
+            if event.buttonNumber == 2, !middlePressed {
+                // A button-2 down is never passed to the core (#936): it is
+                // latched, or dropped while the box tool is on. So an unlatched
+                // up belongs to a gesture that already ended (abandoned, or
+                // cleared by a chorded left/right press) and must not reach
+                // the core, where an unmatched MIDDLE UP would end a left
+                // rotate still in progress (OrthoButton clears ClickedIn).
+                middleUpAbandoned = false
+                return
+            }
             guard event.buttonNumber == 2, middlePressed else {
+                guard !boxSelectActive else { return }   // camera frozen (#358)
                 engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_UP, x: pt.0, y: pt.1, modifiers: mods)
                 return
             }
-            middlePressed = false
-            if middleDidDrag {
-                // Finish the translate (or modifier) drag.
+            let wasDragging = middleDidDrag
+            clearMiddleLatch(in: view)
+            if wasDragging {
+                // Finish the translate (or modifier) drag. Also when the box
+                // tool came on mid-drag, so the core is not left with the
+                // button held.
                 engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_UP, x: pt.0, y: pt.1, modifiers: mods)
                 return
             }
+            guard !boxSelectActive else { return }   // camera frozen (#358)
             // A bare middle click is PyMOL's single_middle 'cent': centre
             // (animated) on the atom under the cursor. A modified click
             // (Ctrl = pkat, Ctrl+Shift = orig, ...) still reaches the core.
@@ -1735,6 +1826,10 @@ extension MetalViewport {
             // pass-through (its click pick needs OpenGL). Only a real mouse
             // has a middle button, so a bare press always means "centre here".
             if mods == 0 {
+                // Released at least the slop away from the press: that was a
+                // drag whose motion never reached us (e.g. it left the view),
+                // not a click, so it must not centre at the release point.
+                guard hypot(loc.x - middleDownLoc.x, loc.y - middleDownLoc.y) < middleDragSlop else { return }
                 let w = view.bounds.width, h = view.bounds.height
                 guard w > 0, h > 0 else { return }
                 let ndcX = Float(loc.x / w) * 2 - 1
@@ -1751,16 +1846,65 @@ extension MetalViewport {
             guard !boxSelectActive else { return }   // camera frozen (#358)
             let loc = view.convert(event.locationInWindow, from: nil)
             let mods = pymolModifiers(event.modifierFlags.rawValue)
-            if event.buttonNumber == 2, middlePressed, !middleDidDrag {
-                // First movement past the slop: raise the deferred button-down
-                // at the press point so the drag translates from where it began.
+            if event.buttonNumber == 2, middlePressed {
+                middleDragTick(loc: loc, mods: mods, in: view)
+                return
+            }
+            // Extra buttons (and a middle drag with no latched press) keep the
+            // old pass-through.
+            let pt = pymolPoint(in: view, at: loc)
+            engine?.drag(x: pt.0, y: pt.1, modifiers: mods)
+        }
+
+        // One motion step of a latched middle press, from .otherMouseDragged
+        // or, for a diverted button, from .mouseMoved. The first step past the
+        // slop raises the deferred button-down at the press point, so the drag
+        // translates from where it began; every step after it is a PyMOL drag.
+        private func middleDragTick(loc: CGPoint, mods: Int32, in view: MTKView) {
+            if !middleDidDrag {
                 guard hypot(loc.x - middleDownLoc.x, loc.y - middleDownLoc.y) >= middleDragSlop else { return }
                 middleDidDrag = true
                 let down = pymolPoint(in: view, at: middleDownLoc)
                 engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_DOWN, x: down.0, y: down.1, modifiers: mods)
             }
+            middleLastLoc = loc
+            middleLastMods = mods
             let pt = pymolPoint(in: view, at: loc)
             engine?.drag(x: pt.0, y: pt.1, modifiers: mods)
+        }
+
+        // Ends a middle press that is still latched when another press begins:
+        // its up was lost (a diverted button whose re-posted up went to another
+        // window, an up eaten while the box tool was on, ...). A drag that had
+        // started gets its PyMOL button-up where it last was; a press that never
+        // moved is dropped without centring.
+        private func endLatchedMiddle(in view: MTKView) {
+            guard middlePressed else { return }
+            let wasDragging = middleDidDrag
+            clearMiddleLatch(in: view)
+            guard wasDragging else { return }
+            let pt = pymolPoint(in: view, at: middleLastLoc)
+            engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_UP, x: pt.0, y: pt.1, modifiers: middleLastMods)
+        }
+
+        // The pointer left the view, the window stopped being key or the app
+        // was deactivated while a middle press is latched. A diverted button's
+        // re-posted up goes to whatever window is under the cursor, so it may
+        // never come back here, and a latch kept past this point would turn
+        // plain hover into a translate (with the .activeAlways area, even in
+        // the background) until the next click. End the gesture now, as a lost
+        // up would be. A press the window server really holds keeps its latch:
+        // AppKit sends its drags and its up to this view wherever it goes.
+        func abandonUnheldMiddle(in view: MTKView) {
+            guard middlePressed, !middleButtonHeld() else { return }
+            endLatchedMiddle(in: view)
+            middleUpAbandoned = true
+        }
+
+        private func clearMiddleLatch(in view: MTKView) {
+            middlePressed = false
+            middleDidDrag = false
+            (view as? PyMOLMTKView)?.setMiddlePressTracking(false)
         }
 
         func handleScrollWheel(_ event: NSEvent, in view: MTKView) {
