@@ -679,8 +679,8 @@ extension MetalViewport {
         // first drag so a bare click never enters clip mode.
         private var rightDownLoc: CGPoint = .zero
         private var rightDidDrag = false
-        // Middle-button equivalents (#936): PyMOL's 3-Button Viewing binds a
-        // bare single middle click to 'cent', but the core's click path picks
+        // Middle-button equivalents (#936): PyMOL binds a bare single middle
+        // click to 'cent' (in every mouse mode here), but the core's click path picks
         // with OpenGL, which never runs under this Metal backend. So the
         // button-down is deferred like the right button's: a middle DRAG raises
         // it on the first movement past the slop and translates as before; a
@@ -1721,11 +1721,20 @@ extension MetalViewport {
                 engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_UP, x: pt.0, y: pt.1, modifiers: mods)
                 return
             }
-            // A bare middle click in 3-Button Viewing is PyMOL's single_middle
-            // 'cent': centre (animated) on the atom under the cursor. Trackpad
-            // mode leaves it opt-in, and a modified click (Ctrl = pkat,
-            // Ctrl+Shift = orig, ...) still reaches the core as before.
-            if mods == 0, engine?.trackpadMode == false {
+            // A bare middle click is PyMOL's single_middle 'cent': centre
+            // (animated) on the atom under the cursor. A modified click
+            // (Ctrl = pkat, Ctrl+Shift = orig, ...) still reaches the core.
+            //
+            // Deliberately NOT gated on engine.trackpadMode (#936 follow-up).
+            // Trackpad is the macOS default mouse mode, and the flag is only
+            // synced from MousePanel's onAppear/onChange, so it is often not
+            // what the user thinks it is: a collapsed legend never applies the
+            // saved mode, and typing `mouse three_button_viewing` never clears
+            // it. Gating on it made the click a silent no-op for those users
+            // (the 1.14.2 RC), and the core can do nothing with the
+            // pass-through (its click pick needs OpenGL). Only a real mouse
+            // has a middle button, so a bare press always means "centre here".
+            if mods == 0 {
                 let w = view.bounds.width, h = view.bounds.height
                 guard w > 0, h > 0 else { return }
                 let ndcX = Float(loc.x / w) * 2 - 1

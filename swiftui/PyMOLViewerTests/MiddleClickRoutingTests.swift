@@ -9,12 +9,14 @@ import AppKit
 // engine's viewportInputTap records what reaches the core instead of
 // handing it over, so the shared camera never moves.
 //
-// - 3-Button Viewing: a bare middle click centres (PyMOL's single_middle
+// - a bare middle click centres (PyMOL's single_middle
 //   'cent') and sends no PyMOL button;
 // - a middle drag still translates: button down at the press point, drags,
 //   button up — and no centre;
 // - a click that wobbles less than the slop is still a click;
-// - Trackpad mode and modified clicks keep the old button down/up.
+// - the bare click centres in Trackpad mode too (the macOS default; gating
+//   on it made the click a no-op on real installs);
+// - modified clicks keep the old button down/up.
 
 @MainActor
 final class MiddleClickRoutingTests: XCTestCase {
@@ -137,11 +139,25 @@ final class MiddleClickRoutingTests: XCTestCase {
         XCTAssertLessThan(downX, firstDragX)
     }
 
-    func testTrackpadModeKeepsTheOldPassThrough() throws {
+    // The 1.14.2 RC regression: the centre was gated on engine.trackpadMode.
+    // Trackpad is the macOS default mode (and the flag is only synced while
+    // the mouse legend is on screen, and never by a typed `mouse` command), so
+    // on a real install a middle click usually did nothing at all. A bare
+    // middle click must centre whatever the flag says.
+    func testTrackpadModeAlsoCentres() throws {
         engine.trackpadMode = true
         let p = CGPoint(x: 400, y: 300)
         view.otherMouseDown(with: try other(.otherMouseDown, at: p))
         view.otherMouseUp(with: try other(.otherMouseUp, at: p))
+        XCTAssertEqual(centres.count, 1, "\(events.list)")
+        XCTAssertTrue(buttons.isEmpty, "a centring click must not reach PyMOL's button path")
+    }
+
+    func testTrackpadModeMiddleDragStillTranslates() throws {
+        engine.trackpadMode = true
+        view.otherMouseDown(with: try other(.otherMouseDown, at: CGPoint(x: 400, y: 300)))
+        view.otherMouseDragged(with: try other(.otherMouseDragged, at: CGPoint(x: 440, y: 300)))
+        view.otherMouseUp(with: try other(.otherMouseUp, at: CGPoint(x: 440, y: 300)))
         XCTAssertTrue(centres.isEmpty)
         XCTAssertEqual(buttons.map { $0.1 }, [Self.down, Self.up])
     }
@@ -151,6 +167,15 @@ final class MiddleClickRoutingTests: XCTestCase {
         let p = CGPoint(x: 400, y: 300)
         view.otherMouseDown(with: try other(.otherMouseDown, at: p, flags: [.control]))
         view.otherMouseUp(with: try other(.otherMouseUp, at: p, flags: [.control]))
+        XCTAssertTrue(centres.isEmpty)
+        XCTAssertEqual(buttons.map { $0.1 }, [Self.down, Self.up])
+    }
+
+    func testModifiedClickReachesPyMOLInTrackpadMode() throws {
+        engine.trackpadMode = true
+        let p = CGPoint(x: 400, y: 300)
+        view.otherMouseDown(with: try other(.otherMouseDown, at: p, flags: [.shift]))
+        view.otherMouseUp(with: try other(.otherMouseUp, at: p, flags: [.shift]))
         XCTAssertTrue(centres.isEmpty)
         XCTAssertEqual(buttons.map { $0.1 }, [Self.down, Self.up])
     }
