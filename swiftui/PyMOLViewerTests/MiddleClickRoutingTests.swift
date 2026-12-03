@@ -292,9 +292,11 @@ final class MiddleClickRoutingTests: XCTestCase {
         view.rightMouseDown(with: try plain(.rightMouseDown, at: CGPoint(x: 500, y: 300)))
         XCTAssertFalse(hoverAreaIsActiveAlways)
         XCTAssertTrue(events.list.isEmpty, "\(events.list)")
-        // A stray middle up after the reset is the old pass-through, never a centre.
+        // The real middle up after the reset is swallowed: no centre, and no
+        // unmatched PyMOL MIDDLE UP that would end the right/left gesture.
         view.otherMouseUp(with: try other(.otherMouseUp, at: CGPoint(x: 400, y: 300)))
         XCTAssertTrue(centres.isEmpty)
+        XCTAssertTrue(events.list.isEmpty, "\(events.list)")
     }
 
     // A left press while a middle drag is latched also ends it with a PyMOL up.

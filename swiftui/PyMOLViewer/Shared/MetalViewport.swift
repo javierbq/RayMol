@@ -1787,8 +1787,14 @@ extension MetalViewport {
             let loc = view.convert(event.locationInWindow, from: nil)
             let pt = pymolPoint(in: view, at: loc)
             let mods = pymolModifiers(event.modifierFlags.rawValue)
-            if event.buttonNumber == 2, !middlePressed, middleUpAbandoned {
-                middleUpAbandoned = false   // its gesture already ended
+            if event.buttonNumber == 2, !middlePressed {
+                // A button-2 down is never passed to the core (#936): it is
+                // latched, or dropped while the box tool is on. So an unlatched
+                // up belongs to a gesture that already ended (abandoned, or
+                // cleared by a chorded left/right press) and must not reach
+                // the core, where an unmatched MIDDLE UP would end a left
+                // rotate still in progress (OrthoButton clears ClickedIn).
+                middleUpAbandoned = false
                 return
             }
             guard event.buttonNumber == 2, middlePressed else {
