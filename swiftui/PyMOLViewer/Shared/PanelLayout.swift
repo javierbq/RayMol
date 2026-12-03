@@ -112,9 +112,13 @@ enum PanelLayout {
     /// (#914) — room for a minimum inspector AND a viewport of the same width.
     /// Narrower, it auto-hides, and opening it covers the whole window.
     static let macInspectorDockWindowWidth: CGFloat = 2 * macDefaultInspectorWidth
-    /// Layout width of the seam between viewport and inspector (macInspectorDivider:
-    /// a 1pt hairline plus its 8pt grab band).
-    static let macInspectorSeamWidth: CGFloat = 9
+    /// Layout width of the seam between viewport and inspector (macInspectorDivider):
+    /// the 1pt hairline alone, so the left column sits flush against it.
+    static let macInspectorSeamWidth: CGFloat = 1
+    /// Width of the seam's drag-to-resize band: the hairline plus 8pt reaching
+    /// over the left column's trailing edge. An overlay, so it takes no layout
+    /// width (as padding it left an empty strip beside the sequence viewer).
+    static let macInspectorSeamGrabWidth: CGFloat = 9
     /// The macOS viewport's own minimum WIDTH. The seam is taken out of the
     /// viewport's half, so a window exactly `macInspectorDockWindowWidth` wide
     /// still docks a minimum inspector without overflowing.

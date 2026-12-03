@@ -69,6 +69,7 @@ Open the sequence panel by clicking the **Seq** rail pill, choosing **View ▸ S
 
 - The panel docks directly above the viewport and displays one-letter amino acid and nucleic acid sequences grouped by chain.
 - Click or drag across residues in the sequence strip to create or expand the active selection.
+- On macOS, the scrollbar along the bottom of the panel is always visible. Drag its thumb to move through a long sequence, or click anywhere on the track to jump there. Marks on the track show where the selected residues sit in the whole sequence, one band per object row, so a click on a mark brings that part of the selection into view.
 - The panel height can be resized by dragging the splitter hairline between the sequence viewer and the viewport.
 
 ## Command Console
