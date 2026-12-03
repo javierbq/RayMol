@@ -155,7 +155,13 @@ void PyMOLBridge_InitPython(PyMOLHandle h, const char *resourcePath)
     // memory profile is the reason it stays off iOS rather than merely following rfd3 —
     // peak is quadratic in token count and reaches 6.62 GB at 638 tokens even at fp16,
     // which is past an iPhone's jetsam ceiling by a wide margin.
-    setenv("RAYMOL_PREDICT_RUNTIMES", "boltz,protenix,rfd3,rfd4", 1);
+    // Not released yet (#932): advertised only with RAYMOL_EXPERIMENTAL_RFD4 set, the
+    // same flag that makes pymol.generators register it.
+    if (getenv("RAYMOL_EXPERIMENTAL_RFD4")) {
+        setenv("RAYMOL_PREDICT_RUNTIMES", "boltz,protenix,rfd3,rfd4", 1);
+    } else {
+        setenv("RAYMOL_PREDICT_RUNTIMES", "boltz,protenix,rfd3", 1);
+    }
 #else
     setenv("RAYMOL_PREDICT_RUNTIMES", "boltz", 1);
 #endif

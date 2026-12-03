@@ -25,6 +25,23 @@ class RFD4GeneratorTest(GeneratorTestCase):
     def setUp(self):
         GeneratorTestCase.setUp(self)
         self.declareHost('boltz,protenix,rfd3,rfd4')
+        # rfd4 is hidden unless RAYMOL_EXPERIMENTAL_RFD4 is set; these tests exercise
+        # the generator itself, so register it directly.
+        from pymol import generators
+        generators.register_rfd4()
+
+    def testHiddenWithoutExperimentalFlag(self):
+        from pymol import generators
+        from pymol.generators import registry
+        if generators.rfd4_enabled():
+            self.skipTest('RAYMOL_EXPERIMENTAL_RFD4 is set')
+        registry.unregister('rfd4')
+        try:
+            generators._register_builtins()
+            self.assertNotIn('rfd4', registry.available())
+            self.assertIn('rfd3', registry.available())
+        finally:
+            generators.register_rfd4()
 
     def generator(self):
         from pymol.generators import registry
