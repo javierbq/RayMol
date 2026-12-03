@@ -19,7 +19,11 @@ import AppKit
 // - modified clicks keep the old button down/up;
 // - a diverted middle button (Logi Options+), whose motion arrives as plain
 //   mouseMoved, still translates; a release past the slop never centres;
-//   a lost up is finished by the next press.
+//   a lost up is finished by the next press;
+// - a latched press the window server does not hold (the diverted case) ends
+//   when the pointer leaves the view, the window resigns key or the app
+//   deactivates, so a lost up never turns later hover into a translate; a
+//   really held button keeps its latch through all three.
 
 @MainActor
 final class MiddleClickRoutingTests: XCTestCase {
@@ -51,6 +55,9 @@ final class MiddleClickRoutingTests: XCTestCase {
         coordinator.engine = engine
         coordinator.mtkView = view
         view.coordinator = coordinator
+        // Deterministic: the test host's real button state and activation
+        // changes must not end a latched press. Tests of that path set false.
+        coordinator.middleButtonHeld = { true }
         self.window = window
         self.view = view
         self.coordinator = coordinator
@@ -314,6 +321,117 @@ final class MiddleClickRoutingTests: XCTestCase {
         XCTAssertTrue(centres.isEmpty)
         XCTAssertEqual(buttons.map { $0.1 }, [Self.down, Self.up])
         XCTAssertEqual(drags.count, 3)
+    }
+
+    // MARK: Stale latch: the diverted button's up never comes back
+
+    private func latchDivertedDrag() throws {
+        coordinator.middleButtonHeld = { false }   // a diverted, re-posted press
+        view.otherMouseDown(with: try other(.otherMouseDown, at: CGPoint(x: 400, y: 300)))
+        view.mouseMoved(with: try plain(.mouseMoved, at: CGPoint(x: 420, y: 300)))
+        view.mouseMoved(with: try plain(.mouseMoved, at: CGPoint(x: 440, y: 300)))
+        XCTAssertEqual(buttons.map { $0.1 }, [Self.down])
+        XCTAssertTrue(hoverAreaIsActiveAlways)
+    }
+
+    // The gesture ended with one PyMOL up where the drag last was, the
+    // key-window hover area is back, and later moves are hover, not drags.
+    private func assertEndedAndHoverIsHover(line: UInt = #line) throws {
+        XCTAssertEqual(buttons.map { $0.1 }, [Self.down, Self.up], "\(events.list)", line: line)
+        if case let .button(_, _, upX, _, _) = events.list.last,
+           case let .drag(lastDragX, _, _) = events.list[events.list.count - 2] {
+            XCTAssertEqual(upX, lastDragX, "the up lands where the drag last was", line: line)
+        } else {
+            XCTFail("expected drag then up: \(events.list)", line: line)
+        }
+        XCTAssertFalse(hoverAreaIsActiveAlways, line: line)
+        let before = events.list.count
+        for k in 1...4 {
+            view.mouseMoved(with: try plain(.mouseMoved, at: CGPoint(x: 200 + 20 * k, y: 200)))
+        }
+        XCTAssertEqual(events.list.count, before,
+                       "hover after the gesture must not drag: \(events.list)", line: line)
+        XCTAssertTrue(centres.isEmpty, line: line)
+    }
+
+    // The reviewed scenario: drag out of the view and release over another
+    // window, whose re-posted up never reaches RayMol. Leaving the view ends it.
+    func testUnheldPressEndsWhenPointerLeavesView() throws {
+        engine.trackpadMode = false
+        try latchDivertedDrag()
+        view.mouseExited(with: try plain(.mouseMoved, at: CGPoint(x: 900, y: 300)))
+        try assertEndedAndHoverIsHover()
+    }
+
+    // If that up does arrive after all (released back over the view), it is
+    // swallowed: no second PyMOL up, no centre. The next click is normal.
+    func testUpAfterAbandonIsSwallowed() throws {
+        engine.trackpadMode = false
+        try latchDivertedDrag()
+        view.mouseExited(with: try plain(.mouseMoved, at: CGPoint(x: 900, y: 300)))
+        view.otherMouseUp(with: try other(.otherMouseUp, at: CGPoint(x: 440, y: 300)))
+        XCTAssertEqual(buttons.map { $0.1 }, [Self.down, Self.up], "\(events.list)")
+        XCTAssertTrue(centres.isEmpty)
+        let p = CGPoint(x: 600, y: 450)
+        view.otherMouseDown(with: try other(.otherMouseDown, at: p))
+        view.otherMouseUp(with: try other(.otherMouseUp, at: p))
+        XCTAssertEqual(centres.count, 1, "\(events.list)")
+        XCTAssertEqual(buttons.count, 2)
+    }
+
+    func testUnheldPressEndsWhenWindowResignsKey() throws {
+        engine.trackpadMode = false
+        try latchDivertedDrag()
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        try assertEndedAndHoverIsHover()
+    }
+
+    func testUnheldPressEndsWhenAppDeactivates() throws {
+        engine.trackpadMode = false
+        try latchDivertedDrag()
+        NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        try assertEndedAndHoverIsHover()
+    }
+
+    // Another window resigning key is not ours: the latch stays.
+    func testOtherWindowResigningKeyKeepsLatch() throws {
+        engine.trackpadMode = false
+        try latchDivertedDrag()
+        let other = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10),
+                             styleMask: [.borderless], backing: .buffered, defer: true)
+        other.isReleasedWhenClosed = false
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: other)
+        other.close()
+        XCTAssertEqual(buttons.map { $0.1 }, [Self.down])
+        XCTAssertTrue(hoverAreaIsActiveAlways)
+    }
+
+    // A button the window server really holds keeps its latch when the pointer
+    // leaves: AppKit routes its drags and its up back to this view.
+    func testHeldPressSurvivesExitAndFinishesOnUp() throws {
+        engine.trackpadMode = false
+        coordinator.middleButtonHeld = { true }
+        view.otherMouseDown(with: try other(.otherMouseDown, at: CGPoint(x: 400, y: 300)))
+        view.otherMouseDragged(with: try other(.otherMouseDragged, at: CGPoint(x: 430, y: 300)))
+        view.mouseExited(with: try plain(.mouseMoved, at: CGPoint(x: 900, y: 300)))
+        view.otherMouseDragged(with: try other(.otherMouseDragged, at: CGPoint(x: 900, y: 300)))
+        view.otherMouseUp(with: try other(.otherMouseUp, at: CGPoint(x: 900, y: 300)))
+        XCTAssertEqual(buttons.map { $0.1 }, [Self.down, Self.up], "\(events.list)")
+        XCTAssertEqual(drags.count, 2)
+        XCTAssertTrue(centres.isEmpty)
+        XCTAssertFalse(hoverAreaIsActiveAlways)
+    }
+
+    // An unheld press that never moved past the slop is dropped on exit,
+    // with no centre and no PyMOL button, and its late up is swallowed.
+    func testUnheldClickDroppedOnExitSendsNothing() throws {
+        engine.trackpadMode = false
+        coordinator.middleButtonHeld = { false }
+        view.otherMouseDown(with: try other(.otherMouseDown, at: CGPoint(x: 400, y: 300)))
+        view.mouseExited(with: try plain(.mouseMoved, at: CGPoint(x: 402, y: 300)))
+        view.otherMouseUp(with: try other(.otherMouseUp, at: CGPoint(x: 400, y: 300)))
+        XCTAssertTrue(events.list.isEmpty, "\(events.list)")
+        XCTAssertFalse(hoverAreaIsActiveAlways)
     }
 }
 #endif

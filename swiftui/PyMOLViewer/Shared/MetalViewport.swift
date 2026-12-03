@@ -391,6 +391,7 @@ class PyMOLMTKView: MTKView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        observeFocusLoss()
         guard window != nil else {
             // No window: drop our link and hand the loop back to MetalKit, so a
             // view that is re-attached later is never left with nothing driving it.
@@ -408,6 +409,24 @@ class PyMOLMTKView: MTKView {
     }
 
     @objc private func renderTick() { draw() }
+
+    // The window stops being key or the app is deactivated: a latched middle
+    // press whose up may never reach us must not outlive that (see
+    // Coordinator.abandonUnheldMiddle). Re-registered on every window change,
+    // so only this view's own window counts.
+    private func observeFocusLoss() {
+        let nc = NotificationCenter.default
+        nc.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        nc.removeObserver(self, name: NSApplication.didResignActiveNotification, object: nil)
+        guard let window else { return }
+        nc.addObserver(self, selector: #selector(focusLost(_:)),
+                       name: NSWindow.didResignKeyNotification, object: window)
+        nc.addObserver(self, selector: #selector(focusLost(_:)),
+                       name: NSApplication.didResignActiveNotification, object: nil)
+    }
+    @objc private func focusLost(_ note: Notification) {
+        coordinator?.abandonUnheldMiddle(in: self)
+    }
 
     // Ceiling for our display link, in Hz. Called every tick by the render loop
     // (which lowers it while ray tracing is on, #396) and applied only on a
@@ -439,7 +458,10 @@ class PyMOLMTKView: MTKView {
     // a synthetic otherMouseDown/Up) moves the pointer as plain .mouseMoved, and
     // with .activeInKeyWindow those only arrive while the window is key. One
     // area, swapped, rather than a second one: two .mouseMoved areas with the
-    // same owner can deliver each move twice.
+    // same owner can deliver each move twice. It never outlives the press: the
+    // up, the next press, the pointer leaving the view, the window resigning
+    // key and the app deactivating all end a press that is not really held
+    // (Coordinator.abandonUnheldMiddle), so hover never turns into a translate.
     private(set) var middlePressTracking = false
     func setMiddlePressTracking(_ on: Bool) {
         guard on != middlePressTracking else { return }
@@ -714,6 +736,14 @@ extension MetalViewport {
         // whose up was lost can still be finished cleanly (endLatchedMiddle).
         private var middleLastLoc: CGPoint = .zero
         private var middleLastMods: Int32 = 0
+        // Set when abandonUnheldMiddle ended the gesture before its up came:
+        // if that up does reach us later, it is swallowed (the PyMOL button-up
+        // was already sent), not passed through as a second one.
+        private var middleUpAbandoned = false
+        // Whether the window server has the middle button down. A diverted
+        // button's re-posted press does not set it (that is why its motion is
+        // .mouseMoved), so its up is not owed to this view. Injectable for tests.
+        var middleButtonHeld: () -> Bool = { NSEvent.pressedMouseButtons & (1 << 2) != 0 }
         private let middleDragSlop: CGFloat = 4
 
         // Trackpad pinch (NSMagnificationGestureRecognizer) → zoom via an
@@ -1437,6 +1467,7 @@ extension MetalViewport {
 
         // Pointer left the viewport → clear the preview so it doesn't linger.
         func handleMouseExited(_ event: NSEvent, in view: MTKView) {
+            abandonUnheldMiddle(in: view)
             lastHoverLoc = .zero
             engine?.clearHoverPreview()
             if engine?.hoveredHandle != nil { engine?.hoveredHandle = nil }
@@ -1731,6 +1762,7 @@ extension MetalViewport {
             // A new press while the last middle press is still latched means
             // its up never reached us: finish that gesture first.
             endLatchedMiddle(in: view)
+            middleUpAbandoned = false
             guard !boxSelectActive else { return }   // camera frozen (#358)
             let loc = view.convert(event.locationInWindow, from: nil)
             let mods = pymolModifiers(event.modifierFlags.rawValue)
@@ -1755,6 +1787,10 @@ extension MetalViewport {
             let loc = view.convert(event.locationInWindow, from: nil)
             let pt = pymolPoint(in: view, at: loc)
             let mods = pymolModifiers(event.modifierFlags.rawValue)
+            if event.buttonNumber == 2, !middlePressed, middleUpAbandoned {
+                middleUpAbandoned = false   // its gesture already ended
+                return
+            }
             guard event.buttonNumber == 2, middlePressed else {
                 guard !boxSelectActive else { return }   // camera frozen (#358)
                 engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_UP, x: pt.0, y: pt.1, modifiers: mods)
@@ -1843,6 +1879,20 @@ extension MetalViewport {
             guard wasDragging else { return }
             let pt = pymolPoint(in: view, at: middleLastLoc)
             engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_UP, x: pt.0, y: pt.1, modifiers: middleLastMods)
+        }
+
+        // The pointer left the view, the window stopped being key or the app
+        // was deactivated while a middle press is latched. A diverted button's
+        // re-posted up goes to whatever window is under the cursor, so it may
+        // never come back here, and a latch kept past this point would turn
+        // plain hover into a translate (with the .activeAlways area, even in
+        // the background) until the next click. End the gesture now, as a lost
+        // up would be. A press the window server really holds keeps its latch:
+        // AppKit sends its drags and its up to this view wherever it goes.
+        func abandonUnheldMiddle(in view: MTKView) {
+            guard middlePressed, !middleButtonHeld() else { return }
+            endLatchedMiddle(in: view)
+            middleUpAbandoned = true
         }
 
         private func clearMiddleLatch(in view: MTKView) {
