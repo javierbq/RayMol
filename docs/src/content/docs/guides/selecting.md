@@ -22,6 +22,7 @@ The selection mode controls the scope of a pick:
 - **C-α**: Selects only the alpha carbon atom of the picked residue.
 
 To change the active mode:
+- Use the **Selecting** chip at the bottom-left of the viewport, next to the camera button. It always shows the current mode (e.g. **Selecting: Residues**). Click or tap it to step to the next mode, or click the ⌃⌄ arrows beside it to pick one from the full list. Right-click it (macOS) or long-press it (iPad, iPhone) to get the same list. On iPhone it shows only the mode name. The chip is hidden while Move, Box Select, Measure, Lights or Design mode is active, because a click does something else in those modes.
 - Open the selection-mode menu (hand icon showing the current mode, e.g. **Residues**) next to the clear (✕) button in the inspector header.
 - On macOS, press `Tab` (with the command line empty) to cycle forward through selection modes, or `Shift+Tab` to cycle backward.
 - Alternatively, run the command:
@@ -29,6 +30,12 @@ To change the active mode:
   set mouse_selection_mode, 1
   ```
   *(0 = Atoms, 1 = Residues, 2 = Chains, 3 = Segments, 4 = Objects, 5 = Molecules, 6 = C-α)*.
+
+All of these change the same setting, so the chip, the inspector menu, the mouse legend's **Selecting** row and `Tab` always agree.
+
+:::tip[Coming from PyMOL]
+The chip does the job of the **Selecting** entry in PyMOL's mouse panel. The default is the same (**Residues**), and clicks behave the same way: clicking an unselected atom or residue adds it to `sele`, and clicking a selected one removes it.
+:::
 
 ### Pre-Selection Preview & Hover Readout
 

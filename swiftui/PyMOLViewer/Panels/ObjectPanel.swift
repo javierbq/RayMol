@@ -2164,30 +2164,51 @@ struct SelectionModeMenu: View {
         return ((cur + (forward ? 1 : -1)) % n + n) % n
     }
 
-    /// Apply `nextMode` to the live setting — the Tab / Shift+Tab shortcut's action.
-    static func cycle(_ engine: PyMOLEngine, forward: Bool) {
-        let cur = Int(engine.sceneState.values["mouse_selection_mode"] ?? 1)
-        let next = nextMode(from: cur, forward: forward)
-        engine.runCommand("set mouse_selection_mode, \(next)")
+    /// The live mode (the setting; residues, the app default, until the first poll).
+    static func current(_ engine: PyMOLEngine) -> Int {
+        Int(engine.sceneState.values["mouse_selection_mode"] ?? 1)
+    }
+
+    /// Display name for a mode value; an unknown value reads as the default.
+    static func name(of mode: Int) -> String {
+        modes.first(where: { $0.0 == mode })?.1 ?? "Residues"
+    }
+
+    /// Set the mode. Every control that changes it (this menu, the viewport
+    /// chip, Tab) goes through here so they all stay in step.
+    static func set(_ engine: PyMOLEngine, _ mode: Int) {
+        engine.runCommand("set mouse_selection_mode, \(mode)")
         // Reflect the new mode immediately instead of waiting for the ~500ms
-        // scene poll to report it back: the label above updates on the
+        // scene poll to report it back: every label updates on the click or
         // keystroke, and two quick Tabs advance two modes rather than reading
-        // the same stale `cur` twice. The poll still has the last word.
-        engine.sceneState.values["mouse_selection_mode"] = Double(next)
+        // the same stale value twice. The poll still has the last word.
+        engine.sceneState.values["mouse_selection_mode"] = Double(mode)
+    }
+
+    /// Apply `nextMode` to the live setting — the Tab / Shift+Tab shortcut's
+    /// action, and a click on the viewport chip (#937).
+    static func cycle(_ engine: PyMOLEngine, forward: Bool) {
+        set(engine, nextMode(from: current(engine), forward: forward))
+    }
+
+    /// The mode list as menu items, the current one checked. Shared by this
+    /// menu and the viewport chip's menu and context menu.
+    @ViewBuilder static func menuItems(_ engine: PyMOLEngine) -> some View {
+        let cur = current(engine)
+        ForEach(modes, id: \.0) { m in
+            Button { set(engine, m.0) } label: {
+                if m.0 == cur { Label(m.1, systemImage: "checkmark") } else { Text(m.1) }
+            }
+        }
     }
 
     var body: some View {
-        let cur = Int(engine.sceneState.values["mouse_selection_mode"] ?? 1)
         Menu {
-            ForEach(Self.modes, id: \.0) { m in
-                Button { engine.runCommand("set mouse_selection_mode, \(m.0)") } label: {
-                    if m.0 == cur { Label(m.1, systemImage: "checkmark") } else { Text(m.1) }
-                }
-            }
+            Self.menuItems(engine)
         } label: {
             HStack(spacing: 2) {
                 Image(systemName: "hand.tap").font(.system(size: 9))
-                Text(Self.modes.first(where: { $0.0 == cur })?.1 ?? "Residues").font(.system(size: 10))
+                Text(Self.name(of: Self.current(engine))).font(.system(size: 10))
             }
             .foregroundColor(PanelTheme.headerColor)
         }
@@ -2198,6 +2219,97 @@ struct SelectionModeMenu: View {
         .help("Selection mode — what a tap selects (Tab / ⇧Tab to cycle)")
         #else
         .help("Selection mode — what a tap selects")
+        #endif
+    }
+}
+
+/// Viewport chip naming the selection mode (#937): "Selecting: Residues" at the
+/// viewport's bottom-left, beside the camera button, like PyMOL's "Selecting"
+/// entry in its mouse panel. One click on the label cycles to the next mode
+/// (the same order as Tab); the chevron opens the full list, and a right-click
+/// (macOS) or long-press (iPad/iPhone) on the label lists it too. It reads and
+/// writes the same `mouse_selection_mode` setting as `SelectionModeMenu` in the
+/// inspector, through the same helpers, so the two always agree.
+///
+/// `compact` drops the "Selecting:" prefix (iPhone, narrow width) and keeps
+/// just the icon and the mode name.
+struct SelectionModeChip: View {
+    @EnvironmentObject var engine: PyMOLEngine
+    var compact = false
+
+    var body: some View {
+        let cur = SelectionModeMenu.current(engine)
+        let name = SelectionModeMenu.name(of: cur)
+        let next = SelectionModeMenu.name(of: SelectionModeMenu.nextMode(from: cur, forward: true))
+        HStack(spacing: 0) {
+            Button { SelectionModeMenu.cycle(engine, forward: true) } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "hand.tap")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    if !compact {
+                        Text("Selecting:")
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(name)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.primary)
+                        // The text swaps in place on each click, no width jump
+                        // animation, so a fast run of clicks reads cleanly.
+                        .contentTransition(.identity)
+                }
+                .font(.system(size: 12))
+                .lineLimit(1)
+                .padding(.leading, 11)
+                .padding(.trailing, 7)
+                .frame(height: 30)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .contextMenu { SelectionModeMenu.menuItems(engine) }
+            .accessibilityLabel("Selection mode")
+            .accessibilityValue(name)
+            .accessibilityHint("Switches to \(next)")
+            .accessibilityIdentifier("selectionModeChip")
+            #if os(macOS)
+            .help("What a click selects: \(name). Click for \(next) (Tab / ⇧Tab cycle)")
+            #else
+            .help("What a tap selects: \(name). Tap for \(next)")
+            #endif
+
+            Rectangle()
+                .fill(Color.primary.opacity(0.15))
+                .frame(width: 0.5, height: 16)
+
+            Menu {
+                SelectionModeMenu.menuItems(engine)
+            } label: {
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("All selection modes")
+            .accessibilityIdentifier("selectionModeChipMenu")
+            .help("Choose what a \(Self.verb) selects")
+        }
+        .fixedSize()
+        // Same frosted capsule as the camera button / hover readout, so it
+        // reads on any background.
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+    }
+
+    private static var verb: String {
+        #if os(macOS)
+        "click"
+        #else
+        "tap"
         #endif
     }
 }

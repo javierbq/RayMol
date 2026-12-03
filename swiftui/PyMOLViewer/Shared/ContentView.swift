@@ -5052,8 +5052,10 @@ struct ContentView: View {
     }
 
     // Bottom-left viewport chrome: optional scene buttons stacked above the camera
-    // shortcut. Extracted into its own property so ContentView.body stays within
-    // the Swift type-checker's complexity budget.
+    // shortcut, with the selection-mode chip (#937) beside it. Extracted into its
+    // own property so ContentView.body stays within the Swift type-checker's
+    // complexity budget. The chip is shorter than the camera disc, so the row
+    // keeps the height the Lights float already plans for (#623).
     @ViewBuilder
     private var bottomLeadingViewportChrome: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -5061,9 +5063,34 @@ struct ContentView: View {
                 sceneButtonsOverlay
             }
             if !engine.objects.isEmpty {
-                cameraButton
+                HStack(spacing: 8) {
+                    cameraButton
+                    if selectionModeChipShown {
+                        SelectionModeChip(compact: selectionModeChipCompact)
+                            .phoneChromeFade(phoneChromeAppearance)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(.easeOut(duration: 0.15), value: selectionModeChipShown)
             }
         }
+    }
+
+    // The chip shows only while a click/tap in the viewport selects: plain
+    // viewing. Move, Box Select, Measure, Lights and Design each give clicks
+    // their own meaning (and Lights/Design put their own tools in this corner).
+    private var selectionModeChipShown: Bool {
+        engine.interactionMode == .viewing && engine.measureMode == nil && !engine.designMode
+    }
+
+    // iPhone drops the "Selecting:" prefix: the bottom-left corner shares a
+    // narrow viewport with the panel tongue and gesture-help button.
+    private var selectionModeChipCompact: Bool {
+        #if os(iOS)
+        return UIDevice.current.userInterfaceIdiom == .phone
+        #else
+        return false
+        #endif
     }
 
     private func initializeEngine() {

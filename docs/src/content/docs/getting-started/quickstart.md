@@ -107,7 +107,7 @@ Click any residue or atom in the viewport. Pink indicator squares appear around 
 
 ### Selection mode
 RayMol controls what a single click selects (atoms, residues, chains, segments, objects, molecules, or C-α).
-- Check the current mode next to the tap icon in the Inspector header (defaults to **Residues**).
+- The current mode shows in the **Selecting** chip at the bottom-left of the viewport (defaults to **Residues**). Click it to step to the next mode, or use its arrows to pick one from the list. The same menu is also in the Inspector header.
 - On macOS, press `Tab` or `⇧Tab` (with the command line empty) to cycle through selection modes without opening the menu.
 
 ### Box select

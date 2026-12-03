@@ -320,6 +320,15 @@ final class KeyRoutingTests: XCTestCase {
         XCTAssertTrue((0..<n).contains(SelectionModeMenu.nextMode(from: 42, forward: true)))
         XCTAssertTrue((0..<n).contains(SelectionModeMenu.nextMode(from: -3, forward: false)))
     }
+
+    /// The names the inspector menu and the viewport chip (#937) show: one per
+    /// mode, and an unknown setting value reads as the app default (Residues).
+    func testSelectionModeNames() {
+        XCTAssertEqual(SelectionModeMenu.modes.map { SelectionModeMenu.name(of: $0.0) },
+                       ["Atoms", "Residues", "Chains", "Segments", "Objects", "Molecules", "C-α"])
+        XCTAssertEqual(SelectionModeMenu.name(of: 42), "Residues")
+        XCTAssertEqual(SelectionModeMenu.name(of: -1), "Residues")
+    }
 }
 
 /// AppShortcuts (#360, #361) — the one table behind every registered shortcut
