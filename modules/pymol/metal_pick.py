@@ -848,19 +848,83 @@ def center_at(ndc_x, ndc_y, aspect):
 
     Returns the atom selection it centred on, or None."""
     from pymol import cmd
+    _mdiag_log('center_at ENTER ndc=(%.4f,%.4f) aspect=%.4f' % (ndc_x, ndc_y, aspect))
     try:
+        try:
+            objs = [o for o in (cmd.get_names('objects', enabled_only=2) or [])
+                    if not o.startswith('_')]
+            _mdiag_log('center_at pickable objects=%s camera=%s origin_before=%s' % (
+                objs, 'ok' if camera() is not None else 'None',
+                tuple(round(v, 3) for v in cmd.get_view()[12:15])))
+        except Exception as e:
+            _mdiag_log('center_at pre-state error: %r' % (e,))
         best = _pick_atom(ndc_x, ndc_y, aspect)
         if best is None:
+            _mdiag_log('center_at RESULT none (no atom under click: empty space or nothing drawn)')
             return None
         _, obj, chain, resi, _resn, segi, name, _sx, _sy = best
         sel = _atom_expr(obj, segi, chain, resi, name)
-        if cmd.count_atoms(sel) == 0:
+        n = cmd.count_atoms(sel)
+        _mdiag_log('center_at PICKED d2=%.6f obj=%s chain=%r resi=%s resn=%s segi=%r name=%s screen=(%.4f,%.4f) sel=%r count=%d' % (
+            best[0], obj, chain, resi, _resn, segi, name, _sx, _sy, sel, n))
+        if n == 0:
+            _mdiag_log('center_at RESULT none (selection matched 0 atoms)')
             return None
         cmd.center(sel, animate=-1)
+        try:
+            _mdiag_log('center_at RESULT centred on %r atom_xyz=%s (animated; target origin)' % (
+                sel, [round(v, 3) for v in cmd.get_coords(sel)[0]]))
+        except Exception:
+            _mdiag_log('center_at RESULT centred on %r' % (sel,))
         return sel
     except Exception as e:
+        _mdiag_log('center_at EXCEPTION %r' % (e,))
         print('metal_pick center error: %s' % e)
         return None
+
+
+# --- diag/middle-click branch ONLY (never merge) ---------------------------
+# Appends to the same ~/Library/Logs/RayMol-mdiag.log the Swift side writes.
+
+def _mdiag_log(msg):
+    if os.environ.get('RAYMOL_MDIAG') == '0':
+        return
+    try:
+        import datetime
+        now = datetime.datetime.now().astimezone()
+        ts = now.strftime('%Y-%m-%dT%H:%M:%S.') + '%03d' % (now.microsecond // 1000) + now.strftime('%z')
+        path = os.path.join(os.path.expanduser('~'), 'Library', 'Logs', 'RayMol-mdiag.log')
+        with open(path, 'a') as f:
+            f.write('%s PY %s\n' % (ts, msg))
+    except Exception:
+        pass
+
+
+def _mdiag_mode(tag=''):
+    """Log PyMOL's own mouse mode and what that mode's table binds to the
+    middle button. (The core's live binding table is not readable from
+    Python; this is the table the `mouse` command last applied.)"""
+    from pymol import cmd
+    try:
+        from pymol import controlling
+        bm = cmd.get_setting_int('button_mode')
+        name = cmd.get_setting_text('button_mode_name')
+        ring = getattr(controlling, 'mouse_ring', None) or []
+        names = getattr(controlling, 'mode_name_list', None) or []
+        if bm >= 0 and ring:
+            key = ring[bm % len(ring)]
+        elif bm < 0 and names:
+            key = names[(-1 - bm) % len(names)]
+        else:
+            key = '?'
+        table = getattr(controlling, 'mode_dict', {}).get(key, [])
+        mid = ['%s/%s=%s' % (b, m, a) for (b, m, a) in table
+               if b in ('m', 'single_middle', 'double_middle')]
+        _mdiag_log('MODE[%s] pymol button_mode=%s button_mode_name=%r key=%s ring=%s middle=%s mouse_selection_mode=%s' % (
+            tag, bm, name, key, list(ring), mid,
+            cmd.get_setting_int('mouse_selection_mode')))
+    except Exception as e:
+        _mdiag_log('MODE[%s] error %r' % (tag, e))
 
 
 def pick_info_at(ndc_x, ndc_y, aspect):

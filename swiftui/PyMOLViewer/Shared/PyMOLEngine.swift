@@ -4949,9 +4949,15 @@ final class PyMOLEngine: ObservableObject {
     func centerPick(ndcX: Float, ndcY: Float, aspect: Float) {
 #if DEBUG
         if let viewportInputTap {
+#if os(macOS)
+            MDiag.log("ENGINE centerPick -> viewportInputTap (test seam), core NOT called")
+#endif
             viewportInputTap(.center(ndcX: ndcX, ndcY: ndcY))
             return
         }
+#endif
+#if os(macOS)
+        MDiag.log("ENGINE centerPick isReady=\(isReady) -> \(isReady ? "runPython(metal_pick.center_at)" : "DROPPED (core not ready)")")
 #endif
         guard isReady else { return }
         runPython("from pymol import metal_pick as _mp; _mp.center_at(\(ndcX), \(ndcY), \(aspect))")

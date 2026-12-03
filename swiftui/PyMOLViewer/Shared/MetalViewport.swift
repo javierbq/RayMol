@@ -280,6 +280,7 @@ struct MetalViewport: NSViewRepresentable {
         // call `coordinator?.handle...` on a nil coordinator and silently
         // no-op — mouse rotate/zoom/pan never reach PyMOL.
         view.coordinator = context.coordinator
+        MDiag.install(engine: engine)   // diag/middle-click only
 
         // Repaint when the app re-activates or the system wakes from sleep: the
         // display can discard the drawable's contents while asleep/locked, and
@@ -497,16 +498,186 @@ class PyMOLMTKView: MTKView {
         coordinator?.handleRightMouseDragged(event, in: self)
     }
     override func otherMouseDown(with event: NSEvent) {
+        MDiag.log("VIEW otherMouseDown ENTER btn=\(event.buttonNumber) coordinator=\(coordinator == nil ? "nil" : "ok")")
         coordinator?.handleOtherMouseDown(event, in: self)
+        MDiag.log("VIEW otherMouseDown EXIT")
     }
     override func otherMouseUp(with event: NSEvent) {
+        MDiag.log("VIEW otherMouseUp ENTER btn=\(event.buttonNumber) coordinator=\(coordinator == nil ? "nil" : "ok")")
         coordinator?.handleOtherMouseUp(event, in: self)
+        MDiag.log("VIEW otherMouseUp EXIT")
     }
     override func otherMouseDragged(with event: NSEvent) {
+        MDiag.log("VIEW otherMouseDragged ENTER btn=\(event.buttonNumber) coordinator=\(coordinator == nil ? "nil" : "ok")")
         coordinator?.handleOtherMouseDragged(event, in: self)
+        MDiag.log("VIEW otherMouseDragged EXIT")
     }
     override func scrollWheel(with event: NSEvent) {
         coordinator?.handleScrollWheel(event, in: self)
+    }
+}
+
+// MARK: - Middle-button diagnostics (diag/middle-click branch ONLY - never merge)
+//
+// Appends one line per event to ~/Library/Logs/RayMol-mdiag.log. Read-only:
+// the monitor returns every event unchanged and nothing here alters input.
+// Set RAYMOL_MDIAG=0 in the environment to turn it off.
+enum MDiag {
+    static let path: String = (NSHomeDirectory() as NSString)
+        .appendingPathComponent("Library/Logs/RayMol-mdiag.log")
+    static let enabled: Bool = ProcessInfo.processInfo.environment["RAYMOL_MDIAG"] != "0"
+    private static let queue = DispatchQueue(label: "io.raymol.mdiag")
+    private static var fd: Int32 = -1
+    private static let fmt: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSSZ"
+        return f
+    }()
+    private static var monitor: Any?
+    static weak var engine: PyMOLEngine?
+
+    static func log(_ msg: String) {
+        guard enabled else { return }
+        let now = Date()
+        queue.async {
+            let line = "\(fmt.string(from: now)) \(msg)\n"
+            if fd < 0 {
+                try? FileManager.default.createDirectory(
+                    atPath: (path as NSString).deletingLastPathComponent,
+                    withIntermediateDirectories: true)
+                // O_APPEND: the embedded Python appends to the same file.
+                fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0o644)
+            }
+            guard fd >= 0 else { return }
+            let bytes = Array(line.utf8)
+            _ = bytes.withUnsafeBufferPointer { write(fd, $0.baseAddress, $0.count) }
+        }
+    }
+
+    static func f(_ v: CGFloat) -> String { String(format: "%.2f", Double(v)) }
+    static func pt(_ p: CGPoint) -> String { "(\(f(p.x)),\(f(p.y)))" }
+
+    static func typeName(_ t: NSEvent.EventType) -> String {
+        switch t {
+        case .leftMouseDown: return "leftMouseDown"
+        case .leftMouseUp: return "leftMouseUp"
+        case .leftMouseDragged: return "leftMouseDragged"
+        case .rightMouseDown: return "rightMouseDown"
+        case .rightMouseUp: return "rightMouseUp"
+        case .rightMouseDragged: return "rightMouseDragged"
+        case .otherMouseDown: return "otherMouseDown"
+        case .otherMouseUp: return "otherMouseUp"
+        case .otherMouseDragged: return "otherMouseDragged"
+        case .scrollWheel: return "scrollWheel"
+        case .magnify: return "magnify"
+        case .rotate: return "rotate"
+        case .swipe: return "swipe"
+        case .smartMagnify: return "smartMagnify"
+        case .pressure: return "pressure"
+        default: return "type\(t.rawValue)"
+        }
+    }
+
+    static func modsString(_ flags: NSEvent.ModifierFlags) -> String {
+        var s: [String] = []
+        if flags.contains(.shift) { s.append("shift") }
+        if flags.contains(.control) { s.append("ctrl") }
+        if flags.contains(.option) { s.append("opt") }
+        if flags.contains(.command) { s.append("cmd") }
+        if flags.contains(.capsLock) { s.append("caps") }
+        if flags.contains(.function) { s.append("fn") }
+        return "[\(s.joined(separator: "+"))]/0x" + String(flags.rawValue, radix: 16)
+    }
+
+    /// The view NSWindow would deliver this event to (hitTest from the frame
+    /// view), and its superview chain up to the window, innermost first.
+    static func hitChain(_ event: NSEvent) -> String {
+        guard let win = event.window else { return "nowindow" }
+        guard let root = win.contentView?.superview ?? win.contentView else { return "nocontent" }
+        guard let hit = root.hitTest(event.locationInWindow) else { return "hit=nil" }
+        var parts: [String] = []
+        var cur: NSView? = hit
+        while let v = cur {
+            var name = String(describing: type(of: v))
+            if let lt = name.firstIndex(of: "<") { name = String(name[..<lt]) + "<...>" }
+            if !v.gestureRecognizers.isEmpty {
+                let grs = v.gestureRecognizers.map { gr -> String in
+                    let n = String(describing: type(of: gr))
+                    return "\(n)(st=\(gr.state.rawValue),en=\(gr.isEnabled ? 1 : 0),dOther=\(gr.delaysOtherMouseButtonEvents ? 1 : 0))"
+                }
+                name += "{gr:" + grs.joined(separator: ",") + "}"
+            }
+            parts.append(name)
+            cur = v.superview
+        }
+        return "win#\(win.windowNumber):\(String(describing: type(of: win))) hit=" + parts.joined(separator: " < ")
+    }
+
+    static func describe(_ e: NSEvent) -> String {
+        var s = "EV \(typeName(e.type))"
+        switch e.type {
+        case .leftMouseDown, .leftMouseUp, .leftMouseDragged,
+             .rightMouseDown, .rightMouseUp, .rightMouseDragged,
+             .otherMouseDown, .otherMouseUp, .otherMouseDragged:
+            s += " btn=\(e.buttonNumber) clicks=\(e.clickCount) pressure=\(String(format: "%.3f", e.pressure))"
+            s += " d=(\(f(e.deltaX)),\(f(e.deltaY))) subtype=\(e.subtype.rawValue)"
+            if let cg = e.cgEvent {
+                s += " cgBtn=\(cg.getIntegerValueField(.mouseEventButtonNumber))"
+                s += " srcPid=\(cg.getIntegerValueField(.eventSourceUnixProcessID))"
+                s += " srcState=\(cg.getIntegerValueField(.eventSourceStateID))"
+            }
+        case .scrollWheel:
+            s += " phase=\(e.phase.rawValue) momentum=\(e.momentumPhase.rawValue)"
+            s += " sd=(\(f(e.scrollingDeltaX)),\(f(e.scrollingDeltaY))) d=(\(f(e.deltaX)),\(f(e.deltaY)))"
+            s += " precise=\(e.hasPreciseScrollingDeltas ? 1 : 0)"
+        case .magnify:
+            s += " mag=\(String(format: "%.4f", Double(e.magnification))) phase=\(e.phase.rawValue)"
+        case .rotate:
+            s += " rot=\(String(format: "%.3f", Double(e.rotation))) phase=\(e.phase.rawValue)"
+        case .swipe:
+            s += " d=(\(f(e.deltaX)),\(f(e.deltaY)))"
+        case .pressure:
+            s += " pressure=\(String(format: "%.3f", e.pressure)) stage=\(e.stage) trans=\(String(format: "%.3f", Double(e.stageTransition)))"
+        default:
+            break
+        }
+        s += " mods=\(modsString(e.modifierFlags))"
+        s += " pressedButtons=0x" + String(NSEvent.pressedMouseButtons, radix: 16)
+        s += " locInWin=\(pt(e.locationInWindow)) evWin#\(e.windowNumber)"
+        s += " \(hitChain(e))"
+        return s
+    }
+
+    /// Install the app-wide local monitor once.
+    static func install(engine: PyMOLEngine) {
+        guard enabled else { return }
+        self.engine = engine
+        guard monitor == nil else { return }
+        let info = Bundle.main.infoDictionary ?? [:]
+        log("==== RayMol-mdiag start pid=\(ProcessInfo.processInfo.processIdentifier) bundle=\(Bundle.main.bundlePath) version=\(info["CFBundleShortVersionString"] ?? "?") build=\(info["CFBundleVersion"] ?? "?") macOS=\(ProcessInfo.processInfo.operatingSystemVersionString)")
+        let mask: NSEvent.EventTypeMask = [
+            .leftMouseDown, .leftMouseUp, .leftMouseDragged,
+            .rightMouseDown, .rightMouseUp, .rightMouseDragged,
+            .otherMouseDown, .otherMouseUp, .otherMouseDragged,
+            .scrollWheel, .magnify, .rotate, .swipe, .smartMagnify, .pressure,
+        ]
+        monitor = NSEvent.addLocalMonitorForEvents(matching: mask) { event in
+            log(describe(event))
+            return event
+        }
+    }
+
+    /// Swift- and Python-side mouse mode, logged at each middle press/release.
+    static func logMode(_ tag: String) {
+        guard enabled else { return }
+        let tp = engine.map { $0.trackpadMode ? "true" : "false" } ?? "noengine"
+        let idx = UserDefaults.standard.object(forKey: "macMouseModeIndex").map { "\($0)" } ?? "unset"
+        let ready = engine.map { $0.isReady ? "1" : "0" } ?? "?"
+        log("MODE[\(tag)] swift trackpadMode=\(tp) macMouseModeIndex=\(idx) engineReady=\(ready)")
+        // The Python half logs PyMOL's own button_mode / name and what the
+        // mode's table binds to the middle button (metal_pick._mdiag_mode).
+        engine?.runPythonQuiet("from pymol import metal_pick as _mp; _mp._mdiag_mode('\(tag)')")
     }
 }
 
@@ -1690,13 +1861,24 @@ extension MetalViewport {
             engine?.drag(x: pt.0, y: pt.1, modifiers: mods)
         }
 
+        /// diag/middle-click: one-line state snapshot for the middle handlers.
+        private func mdiagState(_ event: NSEvent, _ view: MTKView, _ loc: CGPoint, _ mods: Int32) -> String {
+            "btn=\(event.buttonNumber) clicks=\(event.clickCount) locInView=\(MDiag.pt(loc)) bounds=\(MDiag.f(view.bounds.width))x\(MDiag.f(view.bounds.height)) pymolMods=\(mods) nsMods=\(MDiag.modsString(event.modifierFlags)) boxSelectActive=\(boxSelectActive) middlePressed=\(middlePressed) middleDidDrag=\(middleDidDrag) middleDownLoc=\(MDiag.pt(middleDownLoc)) trackpadMode=\(engine.map { "\($0.trackpadMode)" } ?? "noengine") interactionMode=\(engine.map { "\($0.interactionMode)" } ?? "noengine")"
+        }
+
         func handleOtherMouseDown(_ event: NSEvent, in view: MTKView) {
-            guard !boxSelectActive else { return }   // camera frozen (#358)
+            do {
+                let l = view.convert(event.locationInWindow, from: nil)
+                MDiag.log("MID down ENTER \(mdiagState(event, view, l, pymolModifiers(event.modifierFlags.rawValue)))")
+                MDiag.logMode("down")
+            }
+            guard !boxSelectActive else { MDiag.log("MID down -> IGNORED (boxSelectActive)"); return }   // camera frozen (#358)
             let loc = view.convert(event.locationInWindow, from: nil)
             let mods = pymolModifiers(event.modifierFlags.rawValue)
             guard event.buttonNumber == 2 else {
                 // Extra buttons (back/forward, ...) keep the old pass-through.
                 let pt = pymolPoint(in: view, at: loc)
+                MDiag.log("MID down -> PASSTHROUGH (btn!=2) engine.button(MIDDLE,DOWN,\(pt.0),\(pt.1),mods=\(mods))")
                 engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_DOWN, x: pt.0, y: pt.1, modifiers: mods)
                 return
             }
@@ -1704,20 +1886,28 @@ extension MetalViewport {
             middleDownLoc = loc
             middleDidDrag = false
             middlePressed = true
+            MDiag.log("MID down -> DEFERRED (middlePressed=true, waiting for drag past \(MDiag.f(middleDragSlop))pt or release)")
         }
 
         func handleOtherMouseUp(_ event: NSEvent, in view: MTKView) {
-            guard !boxSelectActive else { return }   // camera frozen (#358)
+            do {
+                let l = view.convert(event.locationInWindow, from: nil)
+                MDiag.log("MID up ENTER \(mdiagState(event, view, l, pymolModifiers(event.modifierFlags.rawValue))) moved=\(MDiag.f(hypot(l.x - middleDownLoc.x, l.y - middleDownLoc.y)))")
+                MDiag.logMode("up")
+            }
+            guard !boxSelectActive else { MDiag.log("MID up -> IGNORED (boxSelectActive)"); return }   // camera frozen (#358)
             let loc = view.convert(event.locationInWindow, from: nil)
             let pt = pymolPoint(in: view, at: loc)
             let mods = pymolModifiers(event.modifierFlags.rawValue)
             guard event.buttonNumber == 2, middlePressed else {
+                MDiag.log("MID up -> PASSTHROUGH (btn=\(event.buttonNumber) middlePressed=\(middlePressed)) engine.button(MIDDLE,UP,\(pt.0),\(pt.1),mods=\(mods))")
                 engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_UP, x: pt.0, y: pt.1, modifiers: mods)
                 return
             }
             middlePressed = false
             if middleDidDrag {
                 // Finish the translate (or modifier) drag.
+                MDiag.log("MID up -> END DRAG engine.button(MIDDLE,UP,\(pt.0),\(pt.1),mods=\(mods))")
                 engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_UP, x: pt.0, y: pt.1, modifiers: mods)
                 return
             }
@@ -1736,30 +1926,41 @@ extension MetalViewport {
             // has a middle button, so a bare press always means "centre here".
             if mods == 0 {
                 let w = view.bounds.width, h = view.bounds.height
-                guard w > 0, h > 0 else { return }
+                guard w > 0, h > 0 else { MDiag.log("MID up -> CENTRE ABORTED (zero bounds)"); return }
                 let ndcX = Float(loc.x / w) * 2 - 1
                 let ndcY = Float(loc.y / h) * 2 - 1
+                MDiag.log("MID up -> CENTRE engine.centerPick(ndc=(\(ndcX),\(ndcY)), aspect=\(Float(w / h))) engine=\(engine == nil ? "nil" : "ok") engineReady=\(engine.map { "\($0.isReady)" } ?? "?")")
                 engine?.centerPick(ndcX: ndcX, ndcY: ndcY, aspect: Float(w / h))
                 return
             }
             let down = pymolPoint(in: view, at: middleDownLoc)
+            MDiag.log("MID up -> MODIFIED CLICK to core: engine.button(MIDDLE,DOWN,\(down.0),\(down.1)) + (MIDDLE,UP,\(pt.0),\(pt.1)) mods=\(mods)")
             engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_DOWN, x: down.0, y: down.1, modifiers: mods)
             engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_UP, x: pt.0, y: pt.1, modifiers: mods)
         }
 
         func handleOtherMouseDragged(_ event: NSEvent, in view: MTKView) {
-            guard !boxSelectActive else { return }   // camera frozen (#358)
+            do {
+                let l = view.convert(event.locationInWindow, from: nil)
+                MDiag.log("MID drag ENTER \(mdiagState(event, view, l, pymolModifiers(event.modifierFlags.rawValue))) moved=\(MDiag.f(hypot(l.x - middleDownLoc.x, l.y - middleDownLoc.y)))")
+            }
+            guard !boxSelectActive else { MDiag.log("MID drag -> IGNORED (boxSelectActive)"); return }   // camera frozen (#358)
             let loc = view.convert(event.locationInWindow, from: nil)
             let mods = pymolModifiers(event.modifierFlags.rawValue)
             if event.buttonNumber == 2, middlePressed, !middleDidDrag {
                 // First movement past the slop: raise the deferred button-down
                 // at the press point so the drag translates from where it began.
-                guard hypot(loc.x - middleDownLoc.x, loc.y - middleDownLoc.y) >= middleDragSlop else { return }
+                guard hypot(loc.x - middleDownLoc.x, loc.y - middleDownLoc.y) >= middleDragSlop else {
+                    MDiag.log("MID drag -> WITHIN SLOP (no-op)")
+                    return
+                }
                 middleDidDrag = true
                 let down = pymolPoint(in: view, at: middleDownLoc)
+                MDiag.log("MID drag -> SLOP EXCEEDED: engine.button(MIDDLE,DOWN,\(down.0),\(down.1),mods=\(mods))")
                 engine?.button(PYMOL_BUTTON_MIDDLE, state: PYMOL_BUTTON_DOWN, x: down.0, y: down.1, modifiers: mods)
             }
             let pt = pymolPoint(in: view, at: loc)
+            MDiag.log("MID drag -> engine.drag(\(pt.0),\(pt.1),mods=\(mods)) engine=\(engine == nil ? "nil" : "ok")")
             engine?.drag(x: pt.0, y: pt.1, modifiers: mods)
         }
 
